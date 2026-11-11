@@ -270,6 +270,14 @@
         before it need never be forwarded again. Trust limits are not part of
         it. See <a href="tip-8-bilateral-checkpoints.html">TIP-8</a>.</dd>
 
+      <dt id="conflict"><a class="term-self" href="#conflict">Conflict, Dispute, Withdrawal</a></dt>
+      <dd>Proposed: a <em>conflict</em> is a set of valid records that can't all
+        stand as their authors meant them, such as an accept crossing a cancel.
+        A <em>dispute</em> raises one the records don't show. It is settled when
+        one side signs a <em>withdrawal</em> of their own record, not by an
+        automatic rule. See
+        <a href="tip-10-conflict-resolution.html">TIP-10</a>.</dd>
+
       <dt id="model-version" data-files="js/models/data-model.ts js/storage/migrations.ts"><a class="term-self" href="#model-version">Model version, migration</a></dt>
       <dd><code>DATA_MODEL_VERSION</code> stamps the shape of the persisted root
         state. On load, versioned migrations reshape an older record forward

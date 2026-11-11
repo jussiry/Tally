@@ -65,6 +65,8 @@ window.DESIGN_PAGES = [
     summary: "Friends co-sign balance checkpoints so older history can be archived." },
   { group: "TIPs", href: "tip-9-offline-intermediaries.html", title: "TIP-9 Offline intermediaries", status: "proposal",
     summary: "Pre-signed routing budgets let a routed payment pass through an offline friend." },
+  { group: "TIPs", href: "tip-10-conflict-resolution.html", title: "TIP-10 Conflict resolution", status: "proposal",
+    summary: "Contradicting records are shown to both people, who settle them with a signed withdrawal." },
 
   { group: "Tooling", href: "tooling.html", title: "Tooling", status: "reference" },
   { group: "Tooling", href: "build.html", title: "Build & runtime", status: "reference" },
