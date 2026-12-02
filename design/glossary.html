@@ -254,7 +254,8 @@
         converting its payload to the current shape — never re-signing it. The
         record's payload version (<code>payload.v</code>, absent = 1) is per
         <code>type</code> and signed. A rule for future format changes; none
-        has needed it yet. See the <a href="spec-ledger.html#format-evolution">Ledger
+        has needed it yet; the first planned is <a href="tip-11-currencies.html">TIP-11</a>.
+        See the <a href="spec-ledger.html#format-evolution">Ledger
         spec</a> §10.</dd>
 
       <dt id="routing-budget"><a class="term-self" href="#routing-budget">Routing budget</a></dt>
@@ -263,6 +264,20 @@
         the informal <a href="#trust-limit">trust limit</a> it is consumed by
         use and never refills. See
         <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</dd>
+
+      <dt id="currency"><a class="term-self" href="#currency">Currency</a></dt>
+      <dd>Proposed: the unit an IOU is measured in — a standard one such as
+        EUR, or one a user defines, whose definition says what one unit means
+        and never changes. Every IOU counts at face value, with a
+        <a href="#tally">tally</a> per friend and currency. See
+        <a href="tip-11-currencies.html">TIP-11</a>.</dd>
+
+      <dt id="trade"><a class="term-self" href="#trade">Trade, Exchange rule</a></dt>
+      <dd>Proposed: a <em>trade</em> exchanges what two friends owe each other
+        in one currency for another, by a signed offer and a signed
+        acceptance. An <em>exchange rule</em> is a standing rate under which
+        your own app answers such offers for you. See
+        <a href="tip-12-trading.html">TIP-12</a>.</dd>
 
       <dt id="checkpoint"><a class="term-self" href="#checkpoint">Checkpoint</a></dt>
       <dd>Proposed: a record both friends co-sign stating the balance between

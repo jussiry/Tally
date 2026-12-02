@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TIP-12 Trading — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="proposal"
+    data-files="js/commands/payment-request.js js/ledger.ts js/peer/handlers.js">
+<h1>TIP-12: Trading</h1>
+<div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-12</td></tr><tr><td>Title</td><td>Trading — exchanging one currency for another</td></tr><tr><td>Status</td><td>Draft</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-12-02</td></tr><tr><td>Depends on</td><td><a href="tip-11-currencies.html">TIP-11</a> (Part 2), <a href="tip-10-conflict-resolution.html">TIP-10</a>; phase 3 on <a href="tip-7-routed-payments.html">TIP-7</a></td></tr></tbody></table></div>
+<hr />
+<h2>Summary</h2>
+<p>Two friends can exchange what they owe each other in one currency for another, at amounts both of them sign: "your 2 h become €60". A user can also set <strong>exchange rules</strong>, under which their app answers such offers for them, open to the friends they choose. Later the same rules let a <a href="tip-7-routed-payments.html">routed payment</a> change currency at a hop. Re-announced hop by hop, they give each user a <strong>personal order book</strong> of the exchanges they can reach.</p>
+<p>Trading has one kind of record of its own: the trade between two friends. Anything that involves more than two people is a routed payment and stays in TIP-7.</p>
+<hr />
+<h2>Motivation</h2>
+<ul><li><strong>Settle in another currency.</strong> "I owe you 2 hours; can I pay €60 instead?"</li><li><strong>Merge duplicates.</strong> Two friends move their tally from one "Hour" to the other at 1:1 (<a href="tip-11-currencies.html">TIP-11</a>).</li><li><strong>Limit exposure.</strong> You hold more of a friend's hours than you want and would rather hold euros.</li><li><strong>Connect communities.</strong> A timebank member pays someone who only uses euros, through someone who uses both (phase 3).</li></ul>
+<hr />
+<h2>What a trade is</h2>
+<p>A payment needs one signature, the payer's, because the payer is the only one it makes worse off. A trade is two payments in opposite directions, in different currencies, that stand or fall together. Each is made by a different person, so a trade needs both signatures. That is the payment rule applied to each leg.</p>
+<p>It takes the shape of a <a href="glossary.html#payment-request">payment request</a>: one side offers, the other answers. An offer binds its author once it is accepted, and the acceptance binds the other. Together they are the two signatures. No co-signed record is needed, and a rule can answer in place of its owner (§Exchange rules).</p>
+<pre><code>TradeOffer {                       // durable; by the proposer, to one friend
+  id:     "trd_…"
+  give:   { amount: 2.00,  currency: "cur_…" }   // the proposer pays this
+  get:    { amount: 60.00, currency: "EUR" }     // and is paid this
+  rule?:  "xr_…"                   // the friend's rule it was made against
+  note?:  &lt;string&gt;
+}
+TradeResponse { offer: "trd_…", answer: "accepted" | "declined", reason? }  // by the friend
+TradeCancel   { offer: "trd_…" }                                            // by the proposer</code></pre>
+<p>Amounts are shown as decimals here; on the wire they are whole numbers of each currency's smallest unit (<a href="tip-11-currencies.html">TIP-11</a>).</p>
+<ul><li><strong>Both amounts are stated</strong>, never a rate to multiply, so nothing is rounded and both friends compute the same tallies.</li><li><strong>Effect:</strong> Alice offers to give 2 h and get €60. When Bob accepts, Bob owes Alice 2 h less and €60 more. Tallies may cross zero, as with any payment.</li><li><strong>Order-free:</strong> an offer is open until the ledger holds a response or a cancel for it, the same set lookup as payment requests (<a href="spec-ledger.html">Ledger spec</a> §4.3). Nothing here needs an <a href="ordered-ledgers.html">ordered ledger</a>.</li><li><strong>Counter-offer:</strong> decline, and make a new offer with the amounts swapped in.</li></ul>
+<h3>Conflicts</h3>
+<p>Trades are the first records that can conflict in the sense of <a href="tip-10-conflict-resolution.html">TIP-10</a>, which uses this very case as its example:</p>
+<ul><li><strong>Accept and cancel</strong> for the same offer: a detected conflict between the two friends. The trade is suspended ("2 h ⇄ €60 in dispute") until one of them withdraws their record.</li><li><strong>Accept and decline</strong> from two devices of the same person: shown to that person alone.</li><li><strong>Late acceptance.</strong> An offer may say how long it is meant to be open ("answer today"). The app shows it but can't enforce it, since times can't be proven. A late accept can be disputed as late.</li></ul>
+<p>Between friends the one who answers holds an option until they answer: they can wait to see whether a rate moves. For units without a market, such as hours, this hardly matters. Where it does, the people settle it, as TIP-10 says.</p>
+<hr />
+<h2>Exchange rules</h2>
+<p>An exchange rule is a standing willingness to trade, applied by its owner's own app. It is not an order book entry and binds nobody by itself.</p>
+<pre><code>ExchangeRule {                     // kept by its owner's app, announced to friends
+  id:        "xr_…"
+  pay:       "cur_…"               // what the owner pays out (here: hours)
+  get:       "EUR"                 // what the owner is paid
+  rate:      { pay: 1.00, get: 30.00 }   // 1 h for €30, as two amounts
+  total:     10.00                 // at most 10 h paid out under this rule; never refills
+  per_trade: { min: 0.25, max: 2.00 }
+  open_to:   "friends" | [&lt;npub&gt;, …]
+  answer:    "auto" | "ask"
+}</code></pre>
+<p>What goes into a rule:</p>
+<ul><li><strong>Currencies and rate.</strong> A rule goes one way. Buying and selling are two rules, and the gap between their rates is the owner's margin.</li><li><strong>A total that is used up.</strong> Each trade uses part of it, and nothing gives it back. A limit that refills never ends, the lesson of <a href="tip-9-offline-intermediaries.html">TIP-9</a>. To trade more, the owner raises it.</li><li><strong>Per trade:</strong> the maximum bounds what a stale rate can cost in one trade, and the minimum keeps out tiny trades.</li><li><strong>Who it is open to:</strong> all friends, or chosen ones. The rule is only announced to them, so others don't see it. A rule open to a group's members keeps an exchange inside the group.</li><li><strong>Answer:</strong> automatically, or ask me (then it is just a published rate, and offers wait like manual ones).</li><li><strong>No end date.</strong> An expiry can't be enforced (<a href="tip-10-conflict-resolution.html">TIP-10</a>), and isn't needed: the owner switches the rule off.</li></ul>
+<h3>How a rule is applied</h3>
+<ol><li>The owner's app announces each rule to the friends it's open to, when they connect and whenever it changes, like relay sharing (<a href="tip-3-relay-sharing.html">TIP-3 cont.</a>). Bob sees "Carol pays hours for euros at €30/h, 8 h left".</li><li>Bob makes an ordinary trade offer, naming the rule and stating both amounts.</li><li>Carol's app answers at once. It accepts if the offer is at the rule's rate or better for Carol, within the per-trade limits and what's left of the total, and keeps Bob within Carol's trust limit in the currency she gets. Otherwise it declines with the reason, e.g. "the rate is now €31/h".</li></ol>
+<h3>Why a rule binds nobody</h3>
+<p>Only the owner's live answer binds. So:</p>
+<ul><li><strong>Changing a rule takes effect at once.</strong> There is no race with offers already on their way, unlike a binding promise (TIP-9 needs lineages for exactly that).</li><li><strong>The friend gets no free option.</strong> An offer is checked against the rule as it is when it arrives, not as it was announced.</li><li><strong>The owner holds none either,</strong> because the app answers immediately.</li></ul>
+<p>The cost: the owner's app must be reachable, either open or woken by a push (<a href="tip-5-os-notifications.html">TIP-5</a>), as for TIP-7 intermediaries. Otherwise offers wait. Rules that bind while the owner is unreachable would work like TIP-9's routing budgets: per friend, used up, with the running total kept by the friend. That is not part of this TIP, and TIP-9 itself is undecided.</p>
+<hr />
+<h2>Through routes: the personal order book</h2>
+<p>Phase 3, after <a href="tip-7-routed-payments.html">TIP-7</a>. Rules from friends alone are too few to trade on. Routes widen them:</p>
+<ul><li><strong>Re-announcing.</strong> A friend who can reach a rule through their own friendships may announce it onward as their own: "via me: euros to hours at €30.50/h, up to 3 h". That is the far rule plus their own margin, limited by the credit along the way. Each hop announces in its own name, so the origin stays hidden, as TIP-7 intermediaries see only their neighbours. A hop limit stops it spreading far, as with TIP-2's <code>max_hops</code>.</li><li><strong>A book per person.</strong> Each app gathers the rules announced to it, direct and onward, into an order book of what this user can exchange from where they stand. Two people see different books.</li><li><strong>Using one is a routed payment</strong> whose legs change currency at the converting hop. The record, signing order, reservations and deadline are TIP-7's. A rate that moved before the payer committed is a routed conflict, settled along friendships (TIP-10). This TIP only says how a converting hop decides to sign: by its rule, as in a direct trade. Its per-trade maximum also caps that risk.</li></ul>
+<h3>Example: selling a debt</h3>
+<p>Alice holds €100 of Dan's debt and doubts he'll pay. Bob knows Dan better and will take it for €80 of his own. This is not a trade between Alice and Bob. Dan's debt exists only as the tally between Dan and Alice, and for Bob to hold it, Dan must owe Bob instead, which needs Dan's signature. It is a route that closes on itself:</p>
+<pre><code>Alice ──€100──&gt; Dan ──€100──&gt; Bob ──€80──&gt; Alice
+Dan owes Alice €100 less and Bob €100 more; Bob owes Alice €80.
+Alice gives up €20, Bob keeps €20 for the risk, Dan is even.</code></pre>
+<p>In TIP-7's terms it is a routed payment from Alice back to Alice (its open question: is a cycle a path that closes?), with Bob's €20 like a fee. It needs no record of its own, and Dan, as an intermediary, can refuse.</p>
+<hr />
+<h2>Phases</h2>
+<ol><li><strong>Trades between two friends,</strong> answered by hand. Needs TIP-11 Part 2, and TIP-10 for the conflicts.</li><li><strong>Exchange rules</strong> for friends, answered automatically.</li><li><strong>Through routes:</strong> converting hops, re-announcing, the personal order book. Needs TIP-7.</li></ol>
+<hr />
+<h2>In the UI</h2>
+<ul><li><strong>Friend page, Exchange:</strong> "You give [2 h] ⇄ Bob gives [€60]", both amounts editable, with each currency's tally before and after. If Bob has rules open to you, they are listed and fill in the amounts. Rates are shown as both amounts, not as a decimal.</li><li><strong>Waiting items:</strong> "Alice offers: 2 h ⇄ €60". Buttons: Accept, Decline, Counter.</li><li><strong>Convert all:</strong> moves the whole tally in one currency to another at 1:1, for merging duplicates. It sends an ordinary offer with the amounts at that moment; anything recorded meanwhile stays where it was.</li><li><strong>Settings, Exchange rules:</strong> each rule with what's left of it. <em>New rule</em> reads as a sentence: "I pay [h] and get [€], [1 h] for [€30], at most [10 h] in total and [0.25–2 h] per trade, open to [all friends], answered [automatically]".</li><li><strong>Order book</strong> (phase 3): per currency pair, the best rates you can reach, with "via Bob".</li></ul>
+<hr />
+<h2>To keep in view</h2>
+<p>Not legal advice, but worth checking before each phase:</p>
+<ul><li><strong>Tax.</strong> A trade can realise a gain or a loss, which in many countries is taxable when the trade is made. Each trade states both amounts and a date, which is what a report needs.</li><li><strong>Regulation.</strong> Rules open to friends of friends, with a margin, could look like a currency exchange business. Keep automatic answers to friends until that is checked.</li></ul>
+<hr />
+<h2>Relationship to other designs</h2>
+<ul><li><strong><a href="tip-11-currencies.html">TIP-11</a>.</strong> Supplies the currencies. Merging duplicate currencies is a trade.</li><li><strong><a href="tip-10-conflict-resolution.html">TIP-10</a>.</strong> Trades are the first records that can conflict, so TIP-10 lands with phase 1 at the latest. This TIP gives the detection rules above.</li><li><strong><a href="tip-7-routed-payments.html">TIP-7</a>.</strong> Routes that change currency (phase 3), and closed routes such as selling a debt. TIP-7 keeps the record and its rules; this TIP adds only how a converting hop decides.</li><li><strong><a href="tip-9-offline-intermediaries.html">TIP-9</a>.</strong> Not needed. Rules that bind while their owner is away would borrow its budget design.</li><li><strong><a href="tip-8-bilateral-checkpoints.html">TIP-8</a>.</strong> An accepted trade moves two balances, and a checkpoint covers each currency. Open offers stay live past a checkpoint, like payment requests.</li><li><strong><a href="tip-2-circular-cancellation.html">TIP-2</a>.</strong> Loops cancel within one currency. A loop through a converting hop is out of scope.</li></ul>
+<hr />
+<h2>Open questions</h2>
+<ol><li><strong>Several devices:</strong> if two of the owner's devices answer offers against one rule at once, the total can be overspent by up to a trade each. Let one device answer, or accept the small overspend?</li><li><strong>Different rates for different friends:</strong> possible with rules open to different friends. Is that the per-person price TIP-11 avoids, or the owner's own business, like a friends' discount?</li><li><strong>A margin for re-announcing:</strong> set by each hop, or a fixed fee (TIP-7's open question on fees)?</li><li><strong>How far re-announcing goes,</strong> and what it reveals about who trades with whom.</li><li><strong>Outside rates</strong> for market currencies such as EUR/USD: should the app ever show one? It needs an outside service, and asking one reveals interest.</li><li><strong>Counter-offers:</strong> a record of their own, or decline plus a new offer?</li></ol>
+<hr />
+<h2>Implementation notes</h2>
+<ol><li>Durable types <code>trade_offer</code>, <code>trade_response</code>, <code>trade_cancel</code>. Value rules: both amounts positive, the two currencies different.</li><li><code>getOpenTradeOffers</code> derived from the ledger like <code>getOpenPaymentRequests</code>, and the conflict detection for TIP-10 alongside it.</li><li>The balance function from TIP-11 counts accepted trades in both currencies, and skips suspended and withdrawn ones.</li><li>Rules live in local state. An ephemeral announcement message carries them to the friends they're open to. Automatic answers run in the inbound handler for a <code>trade_offer</code> that names a rule, and later in the service worker for push-woken answers.</li></ol>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

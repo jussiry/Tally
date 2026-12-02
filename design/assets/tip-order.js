@@ -6,6 +6,7 @@
  */
 
 window.TIP_ORDER = [
+  "tip-11-currencies.html",
   "tip-7-routed-payments.html",
   "tip-2-circular-cancellation.html",
   "tip-1-user-merge.html",
