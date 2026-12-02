@@ -9,8 +9,10 @@
  * Each entry: { href, title, status, group }. `status` uses the site
  * convention — implemented | planned | proposal | reference. An entry with no
  * `group` (Overview) sits at the very top, always visible. Groups are the
- * project's anatomy; the first page in each is its authored intro, followed by
- * the pages that fill it in.
+ * project's anatomy. Some open with an intro page named after the group (UI,
+ * TIPs); Features and Under the hood have none — the Overview introduces them.
+ * Features describe what the app does for its users; Under the hood holds the
+ * technical specs, possibly of the same features.
  *
  * Every page, the TIPs included, is authored HTML edited directly in design/.
  * TIP entries also carry a one-line `summary`, shown on the TODO page; their
@@ -26,16 +28,18 @@ window.DESIGN_PAGES = [
 
   { group: "Glossary", href: "glossary.html", title: "Glossary", status: "reference" },
 
+  { group: "Features", href: "feature-defaulting.html", title: "Defaulting", status: "implemented" },
+  { group: "Features", href: "feature-recurring-payments.html", title: "Recurring payments", status: "implemented" },
+
+  { group: "Under the hood", href: "spec-ledger.html", title: "Ledger", status: "reference" },
+  { group: "Under the hood", href: "spec-data-storage.html", title: "Data storage", status: "reference" },
+  { group: "Under the hood", href: "spec-peer-communication.html", title: "Peer communication", status: "reference" },
+  { group: "Under the hood", href: "relay-servers.html", title: "Relay servers", status: "reference" },
+  { group: "Under the hood", href: "friendship-default.html", title: "Defaulting spec", status: "implemented" },
+  { group: "Under the hood", href: "recurring-payments.html", title: "Recurring payments spec", status: "implemented" },
+
   { group: "UI", href: "ui.html", title: "UI", status: "reference" },
   { group: "UI", href: "render-flow.html", title: "Render flow", status: "reference" },
-
-  { group: "P2P", href: "p2p.html", title: "P2P", status: "reference" },
-  { group: "P2P", href: "spec-ledger.html", title: "Ledger", status: "reference" },
-  { group: "P2P", href: "friendship-default.html", title: "Defaulting", status: "implemented" },
-  { group: "P2P", href: "recurring-payments.html", title: "Recurring payments", status: "implemented" },
-  { group: "P2P", href: "spec-data-storage.html", title: "Data storage", status: "reference" },
-  { group: "P2P", href: "communication.html", title: "Communication", status: "reference" },
-  { group: "P2P", href: "spec-peer-communication.html", title: "Peer communication", status: "reference" },
 
   { group: "Security", href: "security.html", title: "Security", status: "reference" },
   { group: "Security", href: "plan-performance.html", title: "Performance", status: "reference" },

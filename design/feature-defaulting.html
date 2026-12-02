@@ -1,0 +1,74 @@
+<!--
+  feature-defaulting.html — the Defaulting feature as a user meets it: ending a
+  friendship openly, absolving a debt, coming back, and deleting the history.
+  Plain language on purpose; the protocol is in friendship-default.html.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Defaulting — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="implemented">
+    <h1>Defaulting</h1>
+    <p class="lede">
+      A way to end a friend connection openly — when you can't pay a friend
+      back, want to forgive what they owe, or just want them off your list.
+    </p>
+
+    <h2>Why it exists</h2>
+    <p>
+      Someone who can't pay back is better off telling their friend than
+      quietly disappearing. Defaulting says so in the open, with an optional
+      note, and stops the debt from growing. The same step forgives a friend's
+      debt or removes a friend added by mistake.
+    </p>
+
+    <h2>Defaulting</h2>
+    <p>
+      The friend's page has one button for it, named after which way the
+      <a href="glossary.html#tally">tally</a> points:
+    </p>
+    <ul>
+      <li><strong>Default on tally</strong> — you owe them.</li>
+      <li><strong>Absolve tally</strong> — they owe you.</li>
+      <li><strong>Deactivate friend connection</strong> — you're even.</li>
+    </ul>
+    <p>
+      Either way the connection becomes <em>deactivated</em> for both of you.
+      Its records stay visible as history but no longer count in your totals,
+      and no new payments, requests or trust changes can be made. The friend
+      moves to <em>Deactivated connections</em> on the friends page, and their
+      page shows who defaulted, when, and the note.
+    </p>
+
+    <h2>Coming back</h2>
+    <p>
+      Either of you can <em>suggest reactivation</em>; the other accepts or
+      declines. On acceptance the old records count again, so the tally is
+      exactly where it was. This works even if the other side deleted their
+      history, because the suggestion carries the signed records with it.
+    </p>
+
+    <h2>Deleting the history</h2>
+    <p>
+      On a deactivated friend's page, <em>Delete history</em> removes the friend
+      and every record with them from all your devices. You can't undo it
+      yourself; the friend can still suggest reactivation if they kept their
+      copy. Once both of you have deleted it, a new friend request starts from
+      zero, as between strangers.
+    </p>
+
+    <p>
+      How it works underneath — the messages, checks, and how status survives
+      out-of-order sync — is in the <a href="friendship-default.html">Defaulting spec</a>.
+    </p>
+  </main>
+
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

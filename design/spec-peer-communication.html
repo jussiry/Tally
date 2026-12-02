@@ -1,3 +1,9 @@
+<!--
+  spec-peer-communication.html — how Tally clients talk to each other directly:
+  WebRTC channels, the message and envelope format, encryption, dedup, receipts,
+  ledger sync and own-device sync. The relay side of the same protocol is in
+  relay-servers.html.
+-->
 <!doctype html>
 <html lang="en">
 <head>
@@ -15,12 +21,12 @@
     js/crypto/nostr-event.js js/crypto/canonical.js js/push/push-subscribe.js
   ">
 <h1>Peer communication protocol</h1>
-<p class="lede">Reconciled against the code on 2026-09-09.</p>
-<p>This document specifies how Tally clients exchange application messages with each other. It is written as a protocol-level spec so the same rules can be implemented on any transport, by any client, and against any compatible relay server.</p>
+<p class="lede">How Tally clients talk to each other directly, over an encrypted peer-to-peer channel. When that channel can't form, the same messages travel through a <a href="relay-servers.html">relay server</a> instead. Reconciled against the code on 2026-12-02.</p>
+<p>This document specifies how Tally clients exchange application messages with each other. It is written as a protocol-level spec so the same rules can be implemented on any transport and by any client. What a relay must do is specified in <a href="relay-servers.html#protocol">Relay servers</a>.</p>
 <p>The core ideas are:</p>
-<ul><li><strong>Every user is their own identity.</strong> A user is a public key. There is no central user directory; a client only needs the recipient's public key to talk to them.</li><li><strong>Every message is encrypted end-to-end between a pair of users.</strong> The relay server learns routing metadata (sender, recipient, message id) but never reads the payload.</li><li><strong>Every message is signed by its author.</strong> The Schnorr signature travels inside the encrypted payload and lets any third party verify authorship later — even when a message is forwarded during ledger sync — without trusting the forwarder.</li><li><strong>Messages are delivered over any available path.</strong> A direct peer-to-peer channel is preferred; a relay server is the fallback so clients can exchange messages even when they are never online at the same time.</li><li><strong>The same message id is used on every path.</strong> A client that receives the same message through multiple paths processes it exactly once.</li></ul>
+<ul><li><strong>Every user is their own identity.</strong> A user is a public key. There is no central user directory; a client only needs the recipient's public key to talk to them.</li><li><strong>Every message is encrypted end-to-end between a pair of users.</strong> A relay server learns routing metadata (sender, recipient, message id) but never reads the payload.</li><li><strong>Every message is signed by its author.</strong> The Schnorr signature travels inside the encrypted payload and lets any third party verify authorship later — even when a message is forwarded during ledger sync — without trusting the forwarder.</li><li><strong>Messages are delivered over any available path.</strong> A direct peer-to-peer channel is preferred (§6); a <a href="relay-servers.html">relay server</a> is the fallback so clients can exchange messages even when they are never online at the same time.</li><li><strong>The same message id is used on every path.</strong> A client that receives the same message through multiple paths processes it exactly once.</li></ul>
 <h2>1. Terminology</h2>
-<ul><li><strong>User</strong> — a participant identified by a long-lived secp256k1 public key (x-only, 32 bytes, as per BIP-340 / Nostr).</li><li><strong>Client</strong> — a program acting on behalf of one user. A user MAY run multiple clients; this document treats each client as if it holds the user's private key.</li><li><strong>Device</strong> — one live connection of a client to a relay server. The relay assigns each connection an ephemeral <code>device_id</code>. A user may have several devices (different browsers, phone + laptop, two tabs) online at once, all sharing the same <code>user_id</code> but each with a distinct <code>device_id</code>.</li><li><strong>Peer</strong> — another user a client wants to talk to. "Peer" is a role, not a network concept. When a user is online on multiple devices, <em>each</em> remote device is an independent peer at the transport layer even though they share a single <code>user_id</code>.</li><li><strong>Self-peer</strong> — another device of the <em>same</em> user. Self-peers share the sending user's private key and therefore already derive the same ECDH shared secret with every contact. Self-peers exist to keep the user's own devices in sync. See §13.</li><li><strong>Direct channel</strong> — any transport that carries bytes directly between two clients without a relay learning the contents (for example a WebRTC data channel, a LAN link, a Bluetooth link).</li><li><strong>Relay server</strong> — a server that accepts envelopes from one client and delivers them to another. It does not need to be trusted with message contents.</li><li><strong>Envelope</strong> — the ciphertext container exchanged on the wire. See §4.</li><li><strong>Inner message</strong> — the plaintext application message that is signed and then encrypted inside an envelope. See §3.</li><li><strong>Outbox</strong> — a client-local, persistent list of inner messages that still need to be delivered.</li><li><strong>Receipt</strong> — a small acknowledgement message sent by the recipient to confirm an inner message was received and processed.</li><li><strong>Ledger</strong> — a client-local, persistent, append-only log of signed peer messages. See the Ledger spec.</li></ul>
+<ul><li><strong>User</strong> — a participant identified by a long-lived secp256k1 public key (x-only, 32 bytes, as per BIP-340 / Nostr).</li><li><strong>Client</strong> — a program acting on behalf of one user. A user MAY run multiple clients; this document treats each client as if it holds the user's private key.</li><li><strong>Device</strong> — one install of a client (a browser profile, a phone). Each device generates a <code>device_id</code> on first start and keeps it, so peers and relays can address it as <code>(user_id, device_id)</code>. A user may have several devices online at once, all sharing the same <code>user_id</code>.</li><li><strong>Peer</strong> — another user a client wants to talk to. "Peer" is a role, not a network concept. When a user is online on multiple devices, <em>each</em> remote device is an independent peer at the transport layer even though they share a single <code>user_id</code>.</li><li><strong>Self-peer</strong> — another device of the <em>same</em> user. Self-peers share the sending user's private key and therefore already derive the same ECDH shared secret with every contact. Self-peers exist to keep the user's own devices in sync. See §13.</li><li><strong>Direct channel</strong> — any transport that carries bytes directly between two clients without a relay learning the contents (for example a WebRTC data channel, a LAN link, a Bluetooth link).</li><li><strong>Relay server</strong> — a server that helps clients set up direct channels and delivers envelopes when there is none. It does not need to be trusted with message contents. See <a href="relay-servers.html">Relay servers</a>.</li><li><strong>Envelope</strong> — the ciphertext container exchanged on the wire. See §4.</li><li><strong>Inner message</strong> — the plaintext application message that is signed and then encrypted inside an envelope. See §3.</li><li><strong>Outbox</strong> — a client-local, persistent list of inner messages that still need to be delivered.</li><li><strong>Receipt</strong> — a small acknowledgement message sent by the recipient to confirm an inner message was received and processed.</li><li><strong>Ledger</strong> — a client-local, persistent, append-only log of signed peer messages. See the Ledger spec.</li></ul>
 <h2>2. Identity and keys</h2>
 <p>Each user is identified by an x-only secp256k1 public key (BIP-340). The corresponding private key stays on the client and MUST NOT leave it. Encoded forms:</p>
 <ul><li><strong>Hex</strong> — 64 lowercase hexadecimal characters, used internally for crypto operations.</li><li><strong>npub</strong> (bech32 with HRP <code>npub</code>) — the canonical user id used everywhere outside of raw crypto calls.</li></ul>
@@ -85,30 +91,22 @@
 <p>Steps 2–5 establish that the ECDH peer produced the ciphertext and that the outer envelope was not tampered with. Step 6 additionally proves that the original <code>from_user_id</code> authored the inner content — this is what makes forwarded ledger entries trustworthy during sync (§12).</p>
 <h3>5.4 Algorithm negotiation</h3>
 <p><code>envelope_version</code> is the single negotiation point for the envelope format and cryptographic suite. A client MUST reject any envelope whose <code>envelope_version</code> it does not recognize. Future versions of this spec MAY introduce new values and new cipher suites.</p>
-<h2>6. Delivery paths</h2>
-<p>A message can travel from sender to recipient along any of these paths. A client MAY try several paths for the same message; the recipient's deduplication (§7) makes this safe.</p>
-<h3>6.1 Direct channel (preferred)</h3>
-<p>When the sender's client has an open direct channel to the recipient's client (e.g. a WebRTC data channel), it sends the envelope as a single JSON frame over that channel. The channel carries both encrypted envelopes and plaintext transport-only messages.</p>
-<p>Direct channels are typically negotiated using a signaling relay (§6.3) but may come from any source that lets two clients exchange raw bytes.</p>
-<h3>6.2 Relay server outbox (fallback)</h3>
-<p>When the sender cannot deliver an envelope directly — because the recipient is offline, or because no direct channel is available — it hands the envelope to a relay server. A relay server MUST implement at minimum these operations:</p>
-<ul><li><code>queue_peer_envelope(envelope)</code> — accept an envelope for later delivery.</li><li><code>peer_envelope(envelope)</code> — push a previously queued envelope to a recipient.</li></ul>
-<p>The relay server behaves as follows:</p>
-<ol><li>On receiving <code>queue_peer_envelope</code>:<ol><li>Validate that the envelope has <code>id</code>, <code>from_user_id</code>, <code>to_user_id</code>, and <code>ciphertext</code>.</li><li>If the recipient is currently connected, immediately push <code>peer_envelope</code> to them. If the push succeeds, the server MAY drop the envelope without storing it.</li><li>Otherwise, store the envelope in a per-recipient queue keyed by <code>envelope.id</code> (see §6.4 for limits).</li></ol></li><li>On receiving a <code>register</code> from a client that announces its own user id:<ol><li>Flush every envelope stored for that user id by pushing <code>peer_envelope</code> messages, one per envelope.</li><li>After flushing the entire queue, push a <code>queue_drained</code> signal to the client.</li><li>After a successful push, remove the envelope from the queue.</li></ol></li></ol>
-<p>The relay server MUST NOT modify envelopes. Clients MUST assume the server might reorder, drop, or duplicate envelopes; dedup and retries live on the clients.</p>
-<p>The relay server is an untrusted intermediary. It learns <code>from</code>, <code>to</code>, and <code>id</code> for every message routed through it, plus approximate timing. It does not learn the inner message contents.</p>
-<h3>6.3 Signaling for direct channels</h3>
-<p>When direct channels are WebRTC-based, the relay server also acts as a signaling relay: it announces peer presence, tells two clients to open a direct channel (<code>peer_connect</code> / <code>peer_disconnect</code> signals), and forwards WebRTC offer/answer/ICE payloads between them. Application messages — as opposed to signaling — always travel inside envelopes.</p>
-<p>Signaling is <strong>device-scoped</strong>. Because a user MAY be online on several devices at the same time (same <code>user_id</code>, different WebSocket sessions), every peer-scoped signaling message carries both <code>peer_user_id</code> and <code>peer_device_id</code>:</p>
-<div class="table-scroll"><table><thead><tr><th>Message</th><th>Required fields</th></tr></thead><tbody><tr><td><code>peer_connect</code></td><td><code>peer_user_id</code>, <code>peer_device_id</code>, <code>initiator</code> (bool)</td></tr><tr><td><code>peer_disconnect</code></td><td><code>peer_user_id</code>, <code>peer_device_id</code></td></tr><tr><td><code>webrtc_signal</code></td><td><code>peer_user_id</code>, <code>peer_device_id</code>, <code>signal</code> (offer / answer / ICE)</td></tr></tbody></table></div>
-<p>Clients MUST thread the <code>peer_device_id</code> they received on <code>peer_connect</code> through every subsequent <code>webrtc_signal</code> so the relay can route the ICE candidates to the exact device that sent the matching offer. The relay MAY fall back to user-level routing when the target user has a single active device, but clients MUST NOT rely on this.</p>
-<p>Envelopes (<code>peer_envelope</code>) are <em>not</em> device-scoped: when a sender hands an envelope to the relay, the relay MUST deliver a copy to every online device of the recipient user. Each recipient device independently decrypts and dedups against its own <code>processed_peer_message_ids</code> (§7) so overlapping deliveries are safe.</p>
-<h3>6.4 Server queue bounds</h3>
-<p>Relay servers MUST bound their per-recipient queue to avoid unbounded growth. When the queue for a recipient is full:</p>
-<ul><li>The server MAY evict the oldest stored envelope and accept the new one, OR</li><li>The server MAY reject the new envelope.</li></ul>
-<p>Either policy is conformant as long as the limit is documented. Clients MUST be prepared for their envelope to be silently dropped and rely on retries (§8.2) rather than any server-side guarantee.</p>
-<h3>6.5 Multiple relay servers</h3>
-<p>A client MAY be connected to more than one relay server at the same time, and a given envelope MAY be handed to several of them. Recipients rely on message-id deduplication to make this safe. There is no coordination between relay servers.</p>
+<h2 data-files="js/peer/mesh.js js/peer/client.js js/commands/stun.js js/utils/stun-url.js">6. Direct channels</h2>
+<p>A direct channel carries envelopes between two clients without any server seeing them. Clients SHOULD keep one open to every peer they may need to reach while both are online, and use it before any other path.</p>
+<h3>6.1 WebRTC data channels</h3>
+<p>Tally's direct channel is a WebRTC data channel (label <code>iou-json</code>) carrying one JSON frame per message: encrypted envelopes, plus plaintext transport-only messages such as <code>ping</code> / <code>pong</code> (§3.2). A client keeps two <a href="glossary.html#mesh">meshes</a> of them:</p>
+<ul><li><strong>Friend mesh</strong> — one channel per device of each peer-eligible friend (accepted, not deactivated), keyed by <code>(peer_user_id, peer_device_id)</code>, so a friend on two devices gets two channels.</li><li><strong>Self-mesh</strong> — one channel per other device of the same user, keyed by device id (§13).</li></ul>
+<p>Both meshes run the same code (<code>peer/mesh.js</code>); only the key differs.</p>
+<h3>6.2 Finding a route</h3>
+<p>To connect, two clients exchange WebRTC offers, answers and ICE candidates through a relay they share (<a href="relay-servers.html#signaling">Signaling</a>). The relay decides when two devices should connect — both online, and each willing to talk to the other — and names one of them initiator. Once the channel is open the relay plays no further part in it.</p>
+<p>ICE tries addresses on the local network first, then addresses discovered through <a href="glossary.html#stun">STUN</a>, which get most connections across home routers. The STUN list is a user setting and defaults to Cloudflare's public server (<code>utils/stun-url.js</code>). There is no TURN server: where no direct route exists (symmetric NAT, carrier-grade NAT on cellular), envelopes go through the relay instead (§6.5).</p>
+<h3>6.3 Negotiation</h3>
+<p>Offers follow WebRTC's "perfect negotiation" pattern. The initiator named by the relay creates the data channel and sends the first offer; the other side is <em>polite</em> and yields if both offer at once (for example during an ICE restart). Because the relay names exactly one initiator per pair, picked deterministically from the device ids, both sides agree without further coordination.</p>
+<h3>6.4 Keeping a channel up</h3>
+<ul><li><strong>Brief drops.</strong> When a connection goes <em>disconnected</em>, the client restarts ICE and gives it a grace period (<code>PEER_GRACE_PERIOD_MS</code> in <code>mesh.js</code>) before closing it.</li><li><strong>Sleep.</strong> After a laptop lid or phone screen has been off, old connections report stale state for a while. A client that notices a long gap in its own timers closes every channel and rebuilds them.</li><li><strong>Reconnecting.</strong> After an unexpected close, the client asks the relay to pair it with that peer again (<code>connect_peer</code>), and negotiation starts over.</li></ul>
+<h3>6.5 Choosing a path</h3>
+<p>For each message, the sender uses an open direct channel to the recipient if it has one. Otherwise it hands the envelope to its relays, which deliver it at once if the recipient is online or hold it until they return (<a href="relay-servers.html#store-and-forward">Store and forward</a>). Receipts go back on the channel the message arrived on, else any open channel to the sender's devices, else through the relay. Either way the message stays in the outbox until its receipt arrives (§8.2).</p>
+<p>A direct channel may also come from any other source that lets two clients exchange raw bytes (a LAN link, Bluetooth); nothing above the transport depends on WebRTC.</p>
 <h2>7. Deduplication</h2>
 <p>Every client maintains a set of <strong>processed message ids</strong>. On every inbound inner message — regardless of which path delivered it — the client MUST:</p>
 <ol><li>Validate the envelope (see §5.3).</li><li>If the message <code>id</code> is already in the processed set, drop the message and SHOULD still send a receipt (§8.1) so a stuck sender can progress.</li><li>Otherwise, apply the message to local state and add the <code>id</code> to the processed set.</li></ol>
@@ -124,15 +122,11 @@
 <p>A receipt MUST NOT itself generate a receipt. On receiving an inner message with <code>type = "received"</code>, a client processes it and stops — no acknowledgement is sent.</p>
 <h3>8.2 Outbox semantics</h3>
 <p>The sender keeps every unacknowledged inner message in its persistent outbox until a matching receipt arrives. While an id is in the outbox the sender MAY:</p>
-<ul><li>Retry delivery through any available path, any number of times, with its own backoff policy.</li><li>Hand the same envelope to the relay server again. Re-queuing is idempotent: the relay server keys its queue by <code>envelope.id</code>, so a given envelope takes at most one slot.</li></ul>
+<ul><li>Retry delivery through any available path, any number of times, with its own backoff policy.</li><li>Hand the same envelope to a relay again. Re-queuing is idempotent: a relay keys its queue by <code>envelope.id</code>, so a given envelope takes at most one slot.</li></ul>
 <p>Once a receipt for <code>id</code> arrives, the sender removes the message from its outbox and stops retrying.</p>
-<p>If a client has previously handed an envelope to a relay server and then observes that the relay server has restarted (for example, by detecting a new WebSocket session), it MUST be prepared to re-queue the envelope. In practice this means the client SHOULD clear any in-memory "already queued on server" tracking whenever it (re-)registers with a relay server.</p>
-<h3>8.3 Sender-side dedup hint</h3>
-<p>A client MAY keep a per-session cache of envelope ids it has already handed to the relay server in the current session, to avoid spamming the relay with duplicates of the same envelope while no new events have changed its state. This cache is an optimisation only and MUST be reset on every (re)registration with the relay.</p>
+<p>How a client re-queues on a relay that restarted is in <a href="relay-servers.html#client-side">Relay servers</a>.</p>
 <h2>9. Data flows</h2>
-<p>This section walks through the four combinations of sender and recipient online state.</p>
-<p>Legend:</p>
-<ul><li><code>A → B</code> means user A sends to user B.</li><li><code>[…]</code> denotes an encrypted envelope.</li><li><code>--&gt;</code> is a direct channel, <code>==&gt;</code> is a relay path.</li></ul>
+<p>Legend: <code>A → B</code> means user A sends to user B; <code>[…]</code> denotes an encrypted envelope; <code>--&gt;</code> is a direct channel.</p>
 <h3>9.1 Both online, direct channel available</h3>
 <pre><code>A                          Relay                           B
 |   sign + wrap inner as [msg]                             |
@@ -142,62 +136,25 @@
 |&lt;------------------------ [receipt] ----------------------|
 |   or over the same direct channel as plaintext           |
 |   remove id from outbox                                  |</code></pre>
-<p>The relay server is not involved. This is the common fast path.</p>
-<h3>9.2 Both online, no direct channel (yet)</h3>
-<pre><code>A                          Relay                           B
-|--- queue_peer_envelope([msg]) ---&gt;|                      |
-|                                   |-- peer_envelope([msg]) --&gt;|
-|                                                          |   decrypt, verify sig, apply
-|                                                          |&lt;-- queue_peer_envelope([receipt]) --|
-|&lt;-- peer_envelope([receipt]) ------|                      |</code></pre>
-<p>The relay forwards the envelope immediately instead of storing it. Same protocol on the receipt path.</p>
-<h3>9.3 Sender online, recipient offline</h3>
-<pre><code>A                          Relay                           B (offline)
-|--- queue_peer_envelope([msg]) ---&gt;|                      .
-|                                   |   store under B      .
-|                                   |                      .
-                                    .                      B comes online, registers
-                                    |&lt;----- queue_drained ----|
-                                    |-- peer_envelope([msg]) --&gt;|
-                                    |                       |   decrypt, verify sig, apply
-                                    |&lt;-- queue_peer_envelope([receipt]) --|
-A                                   |                       |
-|&lt;-- peer_envelope([receipt]) ------|                       |
-|   remove id from outbox                                   |</code></pre>
-<p>The relay stores the envelope in B's queue until B registers, then flushes it and sends <code>queue_drained</code>. B sends the receipt back the same way.</p>
-<h3>9.4 Both offline at different times</h3>
-<pre><code>A                          Relay                           B
-|--- queue_peer_envelope([msg]) ---&gt;|                      .
-|   (A goes offline)                |   store under B      .
-                                    |                      .
-                                    .                      B registers
-                                    |&lt;----- queue_drained ----|
-                                    |-- peer_envelope([msg]) --&gt;|
-                                    |                       |   decrypt, verify sig, apply
-                                    |&lt;-- queue_peer_envelope([receipt]) --|
-                                    |   store under A      |
-                                    |                      |   (B goes offline)
-A reconnects                        |                      .
-|-- register ---------------------&gt;|                       .
-|&lt;-- peer_envelope([receipt]) ------|                      .
-|   remove id from outbox            |                      .</code></pre>
-<p>Neither user is ever directly connected to the other. The relay holds both the original message and its receipt until each side comes back.</p>
-<h3>9.5 Racing paths</h3>
+<p>No relay is involved. This is the common fast path.</p>
+<h3>9.2 Through the relay</h3>
+<p>The flows where there is no direct channel — both online but not yet connected, the recipient offline, or the two never online at the same time — are in <a href="relay-servers.html#flows">Relay servers</a>.</p>
+<h3>9.3 Racing paths</h3>
 <p>If A has both a direct channel to B and a relay route, A MAY send the envelope on both. B will decrypt whichever arrives first, apply the message, and drop the second as a duplicate (§7). B's receipt may likewise arrive at A via both paths; A processes whichever arrives first and treats the second as a no-op.</p>
 <h2>10. Security properties and non-goals</h2>
 <p>Properties provided by this protocol:</p>
 <ul><li><strong>Confidentiality</strong> against relay servers and network observers: envelopes are AEAD-encrypted under a key only the sender and recipient can derive.</li><li><strong>Integrity</strong> of the inner message: AEAD authentication makes any tampering observable.</li><li><strong>Sender authentication</strong> between two known users: successful decryption proves the envelope came from the claimed <code>from_user_id</code> (given the recipient trusts the public key binding).</li><li><strong>Non-repudiation / third-party verifiability:</strong> Schnorr signatures on inner messages let any party who knows <code>from_user_id</code>'s public key verify authorship, without trusting the message forwarder. This is what makes ledger sync secure — see §12 and the Ledger spec.</li><li><strong>Replay resistance at the application layer</strong> via the dedup set (§7). The protocol itself does not prevent a relay from replaying an envelope, but replays are discarded by the recipient.</li></ul>
 <p>Properties <strong>not</strong> provided:</p>
-<ul><li><strong>Forward secrecy.</strong> The ECDH key is long-lived. Compromise of either side's private key exposes all past messages that were recorded on the wire.</li><li><strong>Metadata privacy from the relay.</strong> The relay learns the pair <code>(from_user_id, to_user_id)</code> and the <code>id</code> for every envelope it sees.</li><li><strong>Ordering across paths.</strong> Messages from the same sender are not guaranteed to arrive in any particular order. Applications needing ordering MUST carry ordering information inside <code>payload</code>.</li><li><strong>Delivery guarantees.</strong> Clients retry, relays MAY drop, and direct channels come and go. "Delivered" is defined only by the receipt (§8.1).</li><li><strong>Denial of service protection on the relay.</strong> Rate limiting and quota enforcement are relay-specific policy.</li></ul>
+<ul><li><strong>Forward secrecy.</strong> The ECDH key is long-lived. Compromise of either side's private key exposes all past messages that were recorded on the wire.</li><li><strong>Metadata privacy from the relay.</strong> A relay learns the pair <code>(from_user_id, to_user_id)</code> and the <code>id</code> for every envelope it sees.</li><li><strong>Ordering across paths.</strong> Messages from the same sender are not guaranteed to arrive in any particular order. Applications needing ordering MUST carry ordering information inside <code>payload</code>.</li><li><strong>Delivery guarantees.</strong> Clients retry, relays MAY drop, and direct channels come and go. "Delivered" is defined only by the receipt (§8.1).</li><li><strong>Denial of service protection on the relay.</strong> Rate limiting and quota enforcement are relay-specific policy.</li></ul>
 <h2>11. Versioning</h2>
-<p>This document describes version <code>2</code> of the envelope format (added Schnorr signatures inside the ciphertext). Any incompatible change — new required fields, different crypto suite, different serialization — MUST increment <code>envelope_version</code>. Receivers MUST reject unknown versions rather than trying to guess.</p>
+<p>This document describes version <code>3</code> of the envelope format (§4). Any incompatible change — new required fields, different crypto suite, different serialization — MUST increment <code>envelope_version</code>. Receivers MUST reject unknown versions rather than trying to guess.</p>
 <p>Inner message <code>type</code> values are application-level and evolve independently; adding a new type is not a protocol change.</p>
 <h2>12. Sync protocol (ledger recovery)</h2>
 <p>The sync protocol allows a client whose local state has been wiped or partially lost to reconstruct its connection history from peers who hold signed ledger entries. It runs over an established direct channel after the relay's queued envelope delivery is complete.</p>
 <h3>12.1 Motivation</h3>
 <p>A client that resets its data (intentionally or due to corruption) loses knowledge of existing friendships and transactions. Because peers hold signed copies of every message they exchanged, they can replay that history to the recovering client. The Schnorr signature on each entry guarantees that the recovering client can trust the replayed content without trusting the forwarder.</p>
 <h3>12.2 Prerequisites</h3>
-<p>Before syncing, a client MUST wait for the <code>queue_drained</code> signal from the relay server. This ensures any envelopes the relay was holding are processed before the client requests a diff from peers — otherwise the client may ask for entries it is about to receive via the normal path.</p>
+<p>Before syncing, a client MUST wait for the <code>queue_drained</code> signal from the relay server (<a href="relay-servers.html#client-side">Relay servers</a>). This ensures any envelopes the relay was holding are processed before the client requests a diff from peers — otherwise the client may ask for entries it is about to receive via the normal path.</p>
 <h3>12.3 Message types</h3>
 <p>Sync messages travel as regular encrypted inner messages (wrapped in envelopes, Schnorr-signed). Two new types are defined:</p>
 <div class="table-scroll"><table><thead><tr><th>Type</th><th>Direction</th><th>Purpose</th></tr></thead><tbody><tr><td><code>sync_hello</code></td><td>initiator → peer</td><td>Advertise the set of entry ids the initiator already knows.</td></tr><tr><td><code>sync_data</code></td><td>peer → initiator</td><td>Send the entries the initiator is missing.</td></tr></tbody></table></div>
@@ -274,11 +231,9 @@ key    = SHA-256(shared)</code></pre>
 <h3>13.7 Receipts</h3>
 <p>Inner messages delivered via self-sync (both the initial catch-up and live broadcast) do <strong>not</strong> generate receipts. After convergence both devices share identical <code>processed_peer_message_ids</code>, so acknowledgement is redundant and a receipt from device A to device A' would itself need to be broadcast, causing an unbounded fan-out.</p>
 <h3>13.8 Relay fallback</h3>
-<p>There is no TURN server, so on some networks (carrier-grade NAT, routers without hairpinning or with mDNS blocked) two devices of the same user never get a WebRTC channel. Self-sync then runs through the relay instead:</p>
-<ul><li>A client tracks which own devices a relay reports online (<code>peer_connect</code> / <code>peer_disconnect</code> for its own <code>user_id</code>). When an own device <em>newly</em> appears, the client immediately sends a <code>sync_hello</code> as a self-addressed envelope (§13.2) via <code>queue_peer_envelope</code> — without waiting to see whether WebRTC connects. Relays repeat <code>peer_connect</code> on every candidate update, so only the first one per presence triggers this.</li><li>The relay delivers a self-addressed envelope to the sender's <em>other</em> online devices only. It never stores or pushes them: a device that comes online later triggers a fresh <code>sync_hello</code> (§13.6).</li><li>Replies (<code>sync_data</code>) and live broadcasts (§13.5) take the relay path too whenever some own device is online on a relay but has no open data channel. The relay path is a broadcast to all other own devices; duplicates with the direct channel are absorbed by ledger-id dedup.</li><li>Each relay delivers its own copy, so receivers drop sync messages whose id they've already handled. Only <code>sync_hello</code> / <code>sync_data</code> are accepted on this path.</li></ul>
-<p>The relay learns the timing and size of self-sync traffic, never its contents.</p>
+<p>On some networks two devices of the same user never get a direct channel (§6.2). Their self-sync then runs through the relay as self-addressed envelopes, which the relay passes to the user's other online devices and never stores. The rules are in <a href="relay-servers.html#self-sync-fallback">Relay servers</a>.</p>
 <h3>13.9 Security considerations</h3>
-<ul><li>Self-sync inherits the same authorship and AEAD guarantees as friend sync: a hostile relay or network observer cannot forge or read self-mesh traffic.</li><li>A device that is <strong>not</strong> actually the same user cannot masquerade as a self-peer because the relay allocates <code>device_id</code> only for connections that authenticated with the matching <code>user_id</code> in <code>register</code> (see §6.2 and the signaling server implementation).</li><li>Signature verification at the receiver still runs on every entry, so even if the self-mesh were somehow spoofed, entries with invalid signatures for the claimed <code>from_user_id</code> would be rejected.</li></ul>
+<ul><li>Self-sync inherits the same authorship and AEAD guarantees as friend sync: a hostile relay or network observer cannot forge or read self-mesh traffic.</li><li>A relay does not authenticate <code>register</code>, so anyone can claim a user's id and appear as one of their devices. That gains them nothing: sync messages are envelopes encrypted under a key only the user's private key derives (§13.2), so an impostor can neither read them nor send any the real devices accept.</li><li>Signature verification at the receiver still runs on every entry, so even if the self-mesh were somehow spoofed, entries with invalid signatures for the claimed <code>from_user_id</code> would be rejected.</li></ul>
   </main>
   <script src="assets/pages.js"></script>
   <script src="assets/design.js"></script>

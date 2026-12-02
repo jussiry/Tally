@@ -1,0 +1,292 @@
+<!--
+  relay-servers.html — what a Tally relay server is, what it does for clients
+  that can't talk directly, what it can and can't see, and the relay side of
+  the protocol. Peer communication (spec-peer-communication.html) covers the
+  direct channels and the message format both paths share.
+  Written from server/signaling/, server/push/ and app/js/signaling/.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Relay servers — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="reference" data-files="
+    js/signaling/relay-pool.js js/signaling/socket-client.js
+    js/signaling/relay-status-registry.js js/commands/relays.js
+    js/utils/relay-url.js js/peer/outbox.js js/peer/client.js
+    js/push/push-subscribe.js
+  ">
+    <h1>Relay servers</h1>
+
+    <p class="lede">
+      A <a href="glossary.html#relay">relay server</a> is a small WebSocket
+      server that helps Tally clients find each other, and carries their
+      messages when they can't talk directly. It can't read those messages or
+      forge them, and it holds nothing that matters for long: the
+      <a href="spec-ledger.html">ledger</a> lives on the users' devices.
+    </p>
+
+    <h2 id="why">Why Tally needs one</h2>
+    <p>
+      Clients prefer a direct, encrypted WebRTC channel to each other
+      (<a href="spec-peer-communication.html">Peer communication</a>). Two
+      things stand in the way, and a relay solves both:
+    </p>
+    <ul>
+      <li><strong>Browsers can't find each other.</strong> A browser can't
+        accept incoming connections or look up a friend by key. To open a
+        WebRTC channel, the two sides must first swap connection offers and
+        network addresses through some meeting point.</li>
+      <li><strong>Friends aren't online at the same time.</strong> A payment
+        made at noon to a friend whose phone is off has to wait somewhere until
+        the phone comes back.</li>
+    </ul>
+    <p>
+      Some networks (carrier-grade NAT, strict firewalls) never let a direct
+      channel form. Tally runs no TURN server for that case: the relay already
+      carries encrypted messages, which covers the same need.
+    </p>
+
+    <h2 id="what-it-does">What a relay does</h2>
+    <ul>
+      <li><strong>Presence.</strong> Each device registers its
+        <code>(user_id, device_id)</code> and lists the friends it is willing to
+        connect to (<code>peer_candidates</code>). When two devices are online
+        and each lists the other, the relay tells them to connect. A user's own
+        devices always may.</li>
+      <li><strong>Signaling.</strong> It passes WebRTC offers, answers and ICE
+        candidates between the two exact devices (<a href="#signaling">below</a>).
+        Once the channel is up, the relay is out of the conversation.</li>
+      <li><strong>Store and forward.</strong> It holds encrypted
+        <a href="glossary.html#envelope">envelopes</a> for a recipient who is
+        offline or has no direct channel, and hands them over when that
+        recipient registers (<a href="#store-and-forward">below</a>).</li>
+      <li><strong>Wake-ups.</strong> When it queues an envelope for an offline
+        user, it can wake their devices with a Web Push carrying an encrypted
+        <a href="glossary.html#push-hint">push hint</a>
+        (<a href="tip-5-os-notifications.html">TIP-5</a>). It also sends the
+        reminders for <a href="recurring-payments.html">recurring payments</a>
+        that fall due while the app is closed.</li>
+      <li><strong>Own-device sync fallback.</strong> When two devices of one user
+        can't form a WebRTC channel, their sync runs through the relay
+        (<a href="#self-sync-fallback">below</a>).</li>
+    </ul>
+
+    <h2 id="trust">What a relay can and can't see</h2>
+    <p>
+      A relay is trusted for <strong>availability and metadata</strong>, never
+      for confidentiality or authenticity.
+    </p>
+    <ul>
+      <li><strong>It sees</strong> who is online and on which devices, each
+        user's friend candidate list, when WebRTC handshakes happen and between
+        whom, and the sender, recipient, id and size of every envelope it
+        queues.</li>
+      <li><strong>It can't</strong> read an envelope (end-to-end encrypted),
+        forge or alter one (every message is signed by its author and checked by
+        the recipient), or invent a friendship (a client ignores a connect
+        signal for a peer it didn't list).</li>
+      <li><strong>It can</strong> drop or delay messages, refuse a user, and
+        keep the metadata it sees. Using several relays limits the first two.</li>
+    </ul>
+    <p>
+      A relay keeps everything in memory — presence, queued envelopes, push
+      subscriptions, reminders. A restart loses them, and clients re-send what
+      they still need (<a href="#client-side">below</a>). See
+      <a href="security.html">Security</a> for the wider privacy model.
+    </p>
+
+    <h2 id="several-relays">Several relays</h2>
+    <p>
+      The server that served the app is the <strong>main relay</strong>; users
+      can add <strong>secondary relays</strong> in settings
+      (<a href="tip-3-multiple-relay-servers.html">TIP-3</a>). A client connects
+      to all of them at once, registers on each, sends signals and queues
+      envelopes on each, and counts a friend as online while any relay says so.
+      The same message arriving through several relays is processed once
+      (dedup by message id).
+    </p>
+    <p>
+      Two users can reach each other only through a relay they both use.
+      Clients don't tell friends which relays they use;
+      <a href="tip-3-relay-sharing.html">relay sharing</a> proposes that.
+    </p>
+
+    <h2 id="two-jobs">The server's two jobs</h2>
+    <p>
+      One Node process both serves the app bundle and is a relay, but these are
+      deliberately separate roles that a deployment may one day split. That
+      separation is also what makes secondary relays possible: a relay you add
+      in settings serves no app, and the relay that served your app is just the
+      one you get for free. The relay is
+      <code>server/signaling/websocket-server.js</code> at <code>/ws</code>, with
+      Web Push in <code>server/push/</code>; how it is built and run is
+      <a href="build.html">Build &amp; runtime</a>.
+    </p>
+
+    <hr />
+
+    <h2 id="protocol">Relay protocol</h2>
+    <p>
+      The rest of this page specifies what a conforming relay does, written so
+      any server can implement it. Envelopes, encryption, receipts and dedup are
+      shared with the direct path and specified in
+      <a href="spec-peer-communication.html">Peer communication</a>; references
+      like §7 point there.
+    </p>
+
+    <h3 id="store-and-forward">Store and forward</h3>
+    <p>A relay MUST implement at minimum these operations:</p>
+    <ul>
+      <li><code>queue_peer_envelope(envelope)</code> — accept an envelope for later delivery.</li>
+      <li><code>peer_envelope(envelope)</code> — push a previously queued envelope to a recipient.</li>
+    </ul>
+    <p>It behaves as follows:</p>
+    <ol>
+      <li>On receiving <code>queue_peer_envelope</code>:
+        <ol>
+          <li>Validate that the envelope has <code>id</code>, <code>from_user_id</code>, <code>to_user_id</code>, and <code>ciphertext</code>.</li>
+          <li>If the recipient is currently connected, immediately push <code>peer_envelope</code> to every one of their online devices. If the push succeeds, the relay MAY drop the envelope without storing it.</li>
+          <li>Otherwise, store the envelope in a per-recipient queue keyed by <code>envelope.id</code> (see <a href="#queue-bounds">Queue bounds</a>).</li>
+        </ol>
+      </li>
+      <li>On receiving a <code>register</code> from a client that announces its own user id:
+        <ol>
+          <li>Flush every envelope stored for that user id by pushing <code>peer_envelope</code> messages, one per envelope.</li>
+          <li>After flushing the entire queue, push a <code>queue_drained</code> signal to the client.</li>
+          <li>After a successful push, remove the envelope from the queue.</li>
+        </ol>
+      </li>
+    </ol>
+    <p>
+      The relay MUST NOT modify envelopes. Clients MUST assume it might reorder,
+      drop, or duplicate them; dedup (§7) and retries (§8) live on the clients.
+      Envelopes are <em>not</em> device-scoped: every online device of the
+      recipient gets a copy, and each dedups on its own.
+    </p>
+
+    <h3 id="queue-bounds">Queue bounds</h3>
+    <p>A relay MUST bound its per-recipient queue (Tally's relay: <code>PER_RECIPIENT_ENVELOPE_LIMIT</code> in <code>websocket-server.js</code>). When the queue for a recipient is full it MAY evict the oldest stored envelope and accept the new one, or reject the new envelope. Either policy is conformant as long as the limit is documented. Clients MUST be prepared for an envelope to be silently dropped and rely on retries (§8.2).</p>
+
+    <h3 id="signaling">Signaling</h3>
+    <p>
+      The relay announces peer presence, tells two clients to open a direct
+      channel (<code>peer_connect</code> / <code>peer_disconnect</code>), and
+      forwards WebRTC offer/answer/ICE payloads between them. Each
+      <code>peer_connect</code> names one side as <code>initiator</code>, picked
+      deterministically from the device ids, so both sides agree on who offers.
+      Application messages — as opposed to signaling — always travel inside
+      envelopes.
+    </p>
+    <p>
+      Signaling is <strong>device-scoped</strong>, because a user may be online
+      on several devices at once. Every peer-scoped signaling message carries
+      both <code>peer_user_id</code> and <code>peer_device_id</code>:
+    </p>
+    <div class="table-scroll"><table><thead><tr><th>Message</th><th>Required fields</th></tr></thead><tbody><tr><td><code>peer_connect</code></td><td><code>peer_user_id</code>, <code>peer_device_id</code>, <code>initiator</code> (bool)</td></tr><tr><td><code>peer_disconnect</code></td><td><code>peer_user_id</code>, <code>peer_device_id</code></td></tr><tr><td><code>webrtc_signal</code></td><td><code>peer_user_id</code>, <code>peer_device_id</code>, <code>signal</code> (offer / answer / ICE)</td></tr></tbody></table></div>
+    <p>
+      Clients MUST thread the <code>peer_device_id</code> they received on
+      <code>peer_connect</code> through every later <code>webrtc_signal</code>, so
+      the relay can route ICE candidates to the exact device that sent the
+      matching offer. The relay MAY fall back to user-level routing when the
+      target user has a single active device, but clients MUST NOT rely on this.
+    </p>
+    <p>
+      A client whose direct channel to a peer dropped asks to re-pair with
+      <code>connect_peer</code>; the relay answers with a fresh
+      <code>peer_connect</code> for each online device of that user. A relay
+      MAY repeat <code>peer_connect</code> for a pair that is already connected,
+      and clients treat the repeat as a no-op.
+    </p>
+
+    <h3 id="multiple-relays">Multiple relays</h3>
+    <p>A client MAY be connected to more than one relay at the same time, and a given envelope or signal MAY be handed to several of them. There is no coordination between relays; recipients rely on message-id dedup (§7), and duplicate WebRTC signals are harmless.</p>
+
+    <h3 id="client-side">Client side: queuing and re-queuing</h3>
+    <p>
+      A sender hands an envelope to the relay when it has no open direct channel
+      to the recipient — they are offline, or the channel hasn't formed. It keeps
+      the message in its outbox until a receipt arrives (§8.2), and MAY queue it
+      again any number of times: the relay keys its queue by
+      <code>envelope.id</code>, so one envelope takes one slot.
+    </p>
+    <p>
+      If a client sees that a relay restarted (for example, a new WebSocket
+      session), it MUST be prepared to re-queue its envelopes there, so it
+      SHOULD clear any "already queued on this relay" tracking whenever it
+      (re-)registers. A client MAY keep such a per-session cache to avoid
+      re-sending the same envelope while nothing has changed; it is an
+      optimisation only.
+    </p>
+    <p>
+      After registering, a client waits for <code>queue_drained</code> before it
+      starts ledger sync with peers (§12.2), so it doesn't ask peers for entries
+      the relay was about to deliver.
+    </p>
+
+    <h3 id="flows">Message flows through the relay</h3>
+    <p>Legend: <code>[…]</code> is an encrypted envelope; <code>--&gt;</code> is the relay path.</p>
+
+    <h4>Both online, no direct channel (yet)</h4>
+    <pre><code>A                          Relay                           B
+|--- queue_peer_envelope([msg]) ---&gt;|                      |
+|                                   |-- peer_envelope([msg]) --&gt;|
+|                                                          |   decrypt, verify sig, apply
+|                                                          |&lt;-- queue_peer_envelope([receipt]) --|
+|&lt;-- peer_envelope([receipt]) ------|                      |</code></pre>
+    <p>The relay forwards the envelope immediately instead of storing it. The receipt takes the same path back.</p>
+
+    <h4>Sender online, recipient offline</h4>
+    <pre><code>A                          Relay                           B (offline)
+|--- queue_peer_envelope([msg]) ---&gt;|                      .
+|                                   |   store under B      .
+|                                   |                      .
+                                    .                      B comes online, registers
+                                    |-- peer_envelope([msg]) --&gt;|
+                                    |----- queue_drained ------&gt;|
+                                    |                       |   decrypt, verify sig, apply
+                                    |&lt;-- queue_peer_envelope([receipt]) --|
+A                                   |                       |
+|&lt;-- peer_envelope([receipt]) ------|                       |
+|   remove id from outbox                                   |</code></pre>
+    <p>The relay stores the envelope in B's queue until B registers, flushes it, then sends <code>queue_drained</code>. B sends the receipt back the same way.</p>
+
+    <h4>Never online at the same time</h4>
+    <pre><code>A                          Relay                           B
+|--- queue_peer_envelope([msg]) ---&gt;|                      .
+|   (A goes offline)                |   store under B      .
+                                    |                      .
+                                    .                      B registers
+                                    |-- peer_envelope([msg]) --&gt;|
+                                    |&lt;-- queue_peer_envelope([receipt]) --|
+                                    |   store under A      |
+                                    |                      |   (B goes offline)
+A reconnects                        |                      .
+|-- register ---------------------&gt;|                       .
+|&lt;-- peer_envelope([receipt]) ------|                      .
+|   remove id from outbox            |                      .</code></pre>
+    <p>The two users are never connected to each other. The relay holds both the message and its receipt until each side comes back.</p>
+
+    <h3 id="self-sync-fallback">Own-device sync fallback</h3>
+    <p>
+      Two devices of the same user sync over a direct channel (§13). On some
+      networks (carrier-grade NAT, routers without hairpinning or with mDNS
+      blocked) they never get one, so their sync runs through the relay instead:
+    </p>
+    <ul>
+      <li>A client tracks which of its own devices a relay reports online (<code>peer_connect</code> / <code>peer_disconnect</code> for its own <code>user_id</code>). When an own device <em>newly</em> appears, the client immediately sends a <code>sync_hello</code> as a self-addressed envelope (§13.2) via <code>queue_peer_envelope</code>, without waiting to see whether WebRTC connects. Relays repeat <code>peer_connect</code> on every candidate update, so only the first one per presence triggers this.</li>
+      <li>The relay delivers a self-addressed envelope to the sender's <em>other</em> online devices only. It never stores or pushes them: a device that comes online later triggers a fresh <code>sync_hello</code> (§13.6).</li>
+      <li>Replies (<code>sync_data</code>) and live broadcasts (§13.5) take the relay path too whenever some own device is online on a relay but has no open data channel. The relay path is a broadcast to all other own devices; duplicates with the direct channel are absorbed by ledger-id dedup.</li>
+      <li>Each relay delivers its own copy, so receivers drop sync messages whose id they've already handled. Only <code>sync_hello</code> / <code>sync_data</code> are accepted on this path.</li>
+    </ul>
+    <p>The relay learns the timing and size of self-sync traffic, never its contents.</p>
+  </main>
+
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

@@ -49,7 +49,7 @@
 <p>The <strong>main relay</strong> — the WebSocket on the host that served the app — is not in
 <code>relays</code>; it is implicit and prepended when the view is built. Tally ships no TURN
 server, so <code>stun_servers</code> is the whole ICE configuration; see
-<a href="communication.html">Communication</a>.</p>
+<a href="relay-servers.html">Relay servers</a>.</p>
 <p><code>model_version</code> is checked on load by the app-state migration runner before normalization. Migrations are versioned by <code>DATA_MODEL_VERSION</code>; after migration, <code>normalizeAppState(state)</code> coerces the record into the current model shape and the migrated state is saved back to IndexedDB. The constant <code>DATA_MODEL_VERSION = 4</code> is exported from <code>app/js/models/data-model.ts</code>, which is the authoritative definition of every type below — the tables here explain intent and invariants, not field-by-field truth.</p>
 <hr />
 <h2>4. Data Model Types</h2>
