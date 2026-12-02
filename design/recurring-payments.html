@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Recurring payments — Design</title>
+  <title>Recurring payments spec — Design</title>
   <link rel="stylesheet" href="assets/design.css" />
 </head>
 <body>
@@ -13,8 +13,8 @@
     ui-modules/components/recurrence-field.js ui-modules/subpage/friend.js
     tests/recurring-payments/run.mjs tests/push-reminders/run.cjs
   ">
-<h1>Recurring payments</h1>
-<p class="lede">Payments the app makes on its own to a friend, daily, weekly, monthly or yearly, while the app is open, with a relay reminder to open it when one falls due.</p>
+<h1>Recurring payments spec</h1>
+<p class="lede">Payments the app makes on its own to a friend, daily, weekly, monthly or yearly, while the app is open, with a relay reminder to open it when one falls due. What the user sees is in <a href="feature-recurring-payments.html">Recurring payments</a>.</p>
 <hr />
 <h2>1. Setting one up</h2>
 <p>On the Send and Request pages, choosing <em>Recurring</em> instead of <em>Once</em> shows how often it recurs and when: the hour for daily, the weekday for weekly, the day of the month for monthly (clamped to short months), the month for yearly (its first day). Weekly, monthly and yearly payments fall at 09:00. Times are the device's local time. The schedule shape and its maths are in <code>js/recurring.js</code>.</p>

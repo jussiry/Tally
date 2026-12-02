@@ -1,0 +1,75 @@
+<!--
+  feature-recurring-payments.html — recurring payments as a user meets them:
+  setting one up, when payments go out, reminders, and cancelling.
+  Plain language on purpose; the mechanics are in recurring-payments.html.
+-->
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Recurring payments — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="implemented">
+    <h1>Recurring payments</h1>
+    <p class="lede">
+      Pay a friend the same amount on a schedule — rent split, a weekly
+      allowance — without remembering to do it each time.
+    </p>
+
+    <h2>Setting one up</h2>
+    <p>
+      On the Send or Request page, choose <em>Recurring</em> instead of
+      <em>Once</em>, then how often:
+    </p>
+    <ul>
+      <li><strong>Daily</strong> — at the hour you pick.</li>
+      <li><strong>Weekly</strong> — on a weekday.</li>
+      <li><strong>Monthly</strong> — on a day of the month; in shorter months,
+        on the last day.</li>
+      <li><strong>Yearly</strong> — on the first day of a month.</li>
+    </ul>
+    <p>
+      Weekly, monthly and yearly payments fall at 09:00, in the device's local
+      time. The first payment is the next scheduled time, not right away.
+    </p>
+    <p>
+      A <strong>request</strong> asks the friend to set one up: when they accept,
+      they pay you on that schedule.
+    </p>
+
+    <h2>When payments go out</h2>
+    <p>
+      The app sends each payment itself, but only while it is open — browsers
+      don't let a web app run while it is closed. If it was closed when a
+      payment fell due, it sends it the next time you open it, dated when it was
+      due. With several devices, the payment is still made only once.
+    </p>
+    <p>
+      To cover a closed app, Tally sends a notification when a payment is due
+      and none of your devices has the app open ("A recurring payment of €5.00
+      to Bob is due. Open Tally to send it."). Turn it off with <em>Remind to
+      send recurring payments</em> under Notifications in settings. The friend gets a
+      <em>payment received</em> notification for each payment, as for any
+      other.
+    </p>
+
+    <h2>Stopping one</h2>
+    <p>
+      Only the payer can stop a recurring payment, with <em>Cancel</em> on the
+      friend's page. Payments already made stay in the tally.
+    </p>
+
+    <p>
+      How payments are tracked in the ledger, kept from going out twice, and
+      how the relay times reminders is in the
+      <a href="recurring-payments.html">Recurring payments spec</a>.
+    </p>
+  </main>
+
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

@@ -321,10 +321,10 @@
         <em>own</em> other devices, used to sync devices in lock-step). When
         WebRTC can't connect own devices, their sync falls back to the
         <a href="#relay">relay</a> (see
-        <a href="spec-peer-communication.html">peer communication spec</a> §13.8).</dd>
+        <a href="relay-servers.html#self-sync-fallback">Relay servers</a>).</dd>
 
       <dt id="relay" data-files="js/signaling/relay-pool.js js/signaling/socket-client.js js/signaling/relay-status-registry.js js/commands/relays.js js/utils/relay-url.js"><a class="term-self" href="#relay">Relay, Relay server, Signaling server</a></dt>
-      <dd>Tally's own WebSocket server. It does two jobs: relays WebRTC signaling
+      <dd>Tally's own WebSocket server (<a href="relay-servers.html">Relay servers</a>). It does two jobs: relays WebRTC signaling
         so peers can connect, and does store-and-forward of encrypted
         <a href="#envelope">envelopes</a> when a peer is offline (or when direct
         P2P can't form). Distinct from a <em>TURN relay</em> and an

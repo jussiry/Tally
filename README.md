@@ -51,8 +51,10 @@ Start with [Overview](design/index.html), or jump to:
 |---|---|
 | [Purpose](design/purpose.html) | why Tally exists; the trust economics |
 | [Glossary](design/glossary.html) | the shared vocabulary |
-| [P2P](design/p2p.html) | the ledger, state, storage |
-| [Communication](design/communication.html) | how peers connect and sync |
+| [Features](design/feature-defaulting.html) | what the app does, in plain language |
+| [Ledger](design/spec-ledger.html) | the local ledger every balance comes from |
+| [Peer communication](design/spec-peer-communication.html) | direct connections and sync between peers |
+| [Relay servers](design/relay-servers.html) | how peers reach each other when they can't connect directly |
 | [Security](design/security.html) | identity, keys, encryption |
 | [Build & runtime](design/build.html) | the build, the service worker, versions |
 
@@ -102,8 +104,8 @@ Browser A  <──WebRTC DataChannel──>  Browser B
 - **Storage** — IndexedDB on each client, one root state object. All long-term
   data stays on clients.
 
-[Communication](design/communication.html) and
-[Peer communication](design/spec-peer-communication.html) go into detail.
+[Peer communication](design/spec-peer-communication.html) and
+[Relay servers](design/relay-servers.html) go into detail.
 
 ## Getting started
 

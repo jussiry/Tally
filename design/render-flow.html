@@ -35,7 +35,7 @@
       <li><strong>App state</strong> — the persistent source of truth (user,
         friends, contacts, the <a href="glossary.html#ledger">ledger</a>, outbox)
         held in memory and saved to IndexedDB. Owned by
-        <code>app-state.js</code>; see <a href="p2p.html">P2P</a>.</li>
+        <code>app-state.js</code>; see <a href="spec-data-storage.html">Data storage</a>.</li>
       <li><strong>Location</strong> — the ephemeral "where am I" held in
         <code>window.location.hash</code> (e.g. <code>#friends</code>,
         <code>#friend/&lt;id&gt;</code>). Not persisted; it only selects which
@@ -47,10 +47,10 @@
     </p>
 
     <h2 data-files="js/commands/transaction.js js/commands/friendship.js js/commands/trust-limit.js js/commands/payment-request.js js/app-state.js js/ui/view-model.js js/models/data-model.ts">From data change to render</h2>
-    <p>When state changes — the local user acting, or an inbound durable message applied during <a href="communication.html">sync</a> — the sequence is:</p>
+    <p>When state changes — the local user acting, or an inbound durable message applied during <a href="spec-peer-communication.html">sync</a> — the sequence is:</p>
     <ol><li>A <a href="glossary.html#command">command</a> mutates <code>state</code> and calls <code>persistAndBuildView(state)</code>.</li><li>That normalises the state, <strong>saves</strong> it to IndexedDB, then calls <code>emitDataChange(state)</code>.</li><li><code>emitDataChange</code> runs <code>buildView(state)</code> — the pure derivation of a <strong>read-only, sanitised view</strong> (balances totalled, private keys stripped) — and fans it out to every subscriber registered via <code>subscribeToDataChanges</code>.</li><li>The app shell's subscriber is <code>scheduleRouteRefresh</code>, which <strong>debounces</strong> (a zero-delay timer coalescing a burst of changes into one) and then re-renders the current route.</li></ol>
     <p>
-      <a href="communication.html">Peer presence</a> (the green/amber/grey icon)
+      <a href="spec-peer-communication.html">Peer presence</a> (the green/amber/grey icon)
       and relay-status changes also feed <code>scheduleRouteRefresh</code> — via
       <code>subscribeToPeerStatusChanges</code> and a re-emit from the relay
       registry — so connectivity updates re-render through the exact same path,
