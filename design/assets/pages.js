@@ -65,6 +65,12 @@ window.DESIGN_PAGES = [
     summary: "Friends co-sign balance checkpoints so older history can be archived." },
   { group: "TIPs", href: "tip-9-offline-intermediaries.html", title: "TIP-9 Offline intermediaries", status: "proposal",
     summary: "Pre-signed routing budgets let a routed payment pass through an offline friend." },
+  { group: "TIPs", href: "tip-10-conflict-resolution.html", title: "TIP-10 Conflict resolution", status: "proposal",
+    summary: "Contradicting records are shown to both people, who settle them with a signed withdrawal." },
+  { group: "TIPs", href: "tip-11-currencies.html", title: "TIP-11 Currencies", status: "proposal",
+    summary: "Any currency, including ones users define, every IOU at face value; a tally per currency." },
+  { group: "TIPs", href: "tip-12-trading.html", title: "TIP-12 Trading", status: "proposal",
+    summary: "Exchange between currencies by signed offer and acceptance, by hand or by your own rules." },
 
   { group: "Tooling", href: "tooling.html", title: "Tooling", status: "reference" },
   { group: "Tooling", href: "build.html", title: "Build & runtime", status: "reference" },

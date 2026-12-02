@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TIP-10 Conflict resolution — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="proposal"
+    data-files="js/ledger.ts js/peer/handlers.js js/commands/payment-request.js js/commands/friendship-default.js">
+<h1>TIP-10: Conflict Resolution</h1>
+<div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-10</td></tr><tr><td>Title</td><td>Conflict Resolution — the people decide</td></tr><tr><td>Status</td><td>Draft</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-11-11</td></tr><tr><td>Related</td><td><a href="ordered-ledgers.html">Should ledgers be ordered?</a>, <a href="tip-7-routed-payments.html">TIP-7</a>, <a href="tip-8-bilateral-checkpoints.html">TIP-8</a></td></tr></tbody></table></div>
+<hr />
+<h2>Summary</h2>
+<p>Tally has no referee, no shared clock and no agreed order, so some signed records will contradict each other: an accept that crosses a cancel, a routed payment committed after its rates moved, a record one side says came too late. Any automatic rule for these hands one side a choice it can exploit. This TIP stops looking for that rule. The app detects the conflict, shows it to both people, and they settle it with a new signed record.</p>
+<p>Between two friends that takes one signature: one of them withdraws their own conflicting record. Routed payments and trades are harder, because the one who gains and the one who loses need not be friends. There a conflict is settled between friends, one edge at a time, back along the route.</p>
+<hr />
+<h2>Why not a rule</h2>
+<p><strong>Timing can't be proven.</strong> A record's time is whatever its author signed (<a href="spec-ledger.html">Ledger spec</a> §2). The receiver knows when it arrived but can't prove that to anyone. So a rule that depends on time, such as an expiry, a deadline or "first one wins", can be gamed by whoever signs the record: they date it to suit the rule.</p>
+<p><strong>A rule that ignores time always backs the same side.</strong> That side gets a free option: it can wait, watch, and act when it suits it, knowing the rule will back it. The simplest case is a trade between two friends where Alice cancels her offer just as Bob accepts it:</p>
+<div class="table-scroll"><table><thead><tr><th>Rule</th><th>Who can exploit it</th></tr></thead><tbody><tr><td>Accept wins</td><td>Bob: he waits to see whether the trade turns his way, then accepts with a time before her cancel.</td></tr><tr><td>Cancel wins</td><td>Alice: she lets Bob accept, then cancels with an earlier time if the trade turns against her. No trade is ever final.</td></tr><tr><td>Earlier signed time wins</td><td>Whoever backdates more.</td></tr></tbody></table></div>
+<p>An expiry on the offer only caps the option, since an accept can still be backdated to just before it. Ordering the ledger (<a href="ordered-ledgers.html">Should ledgers be ordered?</a>) doesn't remove it either. A hash chain fixes an order, but when two people write crossing records offline, a rule still picks which comes first, and the automatic fork merge then drops the record that no longer holds. That is the same choice, made by a hash.</p>
+<hr />
+<h2>Why people can settle it</h2>
+<p>A Tally record is worth exactly as much as the two friends respect it. There is no court and no collateral, only the relationship and the tally that rests on it. A friend who won't settle a conflict fairly risks the other one no longer honouring <em>any</em> record between them; <a href="friendship-default.html">defaulting</a> is that exit, and it already exists. So both sides have far more at stake than the disputed record, which is usually small.</p>
+<p>The app therefore doesn't need to decide. It needs to make a conflict impossible to miss and cheap to settle.</p>
+<hr />
+<h2>What counts as a conflict</h2>
+<p>A conflict is a set of valid records that can't all stand as their authors meant them, where the outcome moves value from one side to the other. They come from two sources:</p>
+<ul><li><strong>Detected.</strong> Each record type that can conflict defines when it does, from the set of records alone, so both sides see the same conflict whatever order the records arrived in. Example: a trade offer that has both an accept and a cancel.</li><li><strong>Raised.</strong> Some conflicts don't show in the records. An accept that claims a time before the expiry may have arrived hours after it, and only the receiver knows. So either side can raise a <strong>dispute</strong> against the other's record: a signed record naming it, with a reason. The receiver's arrival time can be shown as context, but not as proof.</li></ul>
+<p>Not conflicts:</p>
+<ul><li><strong>Records whose order doesn't matter.</strong> Transactions add up the same in any order.</li><li><strong>Latest-wins values where nobody loses</strong>, such as a name or notification prefs. A fixed tie-break is enough.</li><li><strong>Crossings that end as both meant.</strong> A payment that crosses a cancel of its request is kept, and the requester is told money moved (<a href="spec-ledger.html">Ledger spec</a> §4.3). The payer meant to pay, and the requester asked for it. This stays automatic.</li></ul>
+<p>A user's own devices can contradict each other too, for example one paying a request while another declines it. Both records are by the same author, so the conflict is shown to that user alone and settled the same way.</p>
+<hr />
+<h2>While a conflict is open</h2>
+<ul><li><strong>Both sides see it</strong> on the friend page and among the waiting items, until it is settled.</li><li><strong>The disputed records are suspended.</strong> The tally shows what is settled, and the disputed amount is shown apart from it ("€60 ⇄ 2 h in dispute"). For available trust, each side counts the outcome that is worse for it.</li><li><strong>Nothing else waits.</strong> New records between the two go through as usual. Only a <a href="tip-8-bilateral-checkpoints.html">checkpoint</a> can't be signed while a conflict between them is open.</li></ul>
+<p>Suspending favours whoever is better off with nothing happening. A dispute can also be abused: someone can dispute a trade they merely regret, and the app can't tell, because the timing it would need can't be proven. Neither is an outcome on its own, though. The conflict stays open and visible to both until one of them gives way, and the friendship is what pays if neither does.</p>
+<hr />
+<h2>Settling between two friends</h2>
+<p>Each side sees the conflicting records side by side: who signed what, the time each claims, when each arrived here, and what each outcome does to the tally. The choices:</p>
+<ul><li><strong>Give way:</strong> withdraw your own record, and the other side's stands.</li><li><strong>Meet halfway:</strong> both withdraw, and one signs an ordinary record for the agreed amount, for example half of what the rate change gained.</li><li><strong>Ask them to give way:</strong> a note, nothing signed.</li></ul>
+<p><strong>Rule: you can only withdraw your own record, and it takes effect only while that record is in a conflict.</strong> In a conflict the records express opposite wishes, so withdrawing yours means accepting theirs, which they have already signed. That is why one signature is enough. It is the rule a payment already follows, signed by the one it makes worse off, applied to the settlement. Outside a conflict a withdrawal does nothing, so a payment still can't be taken back alone. A raised dispute settles the same way: its target's author withdraws the record, or the one who raised it withdraws the dispute.</p>
+<pre><code>Dispute {                         // raises a conflict the records don't show
+  id:       "dsp_…"
+  against:  &lt;record id&gt;           // the other side's record
+  reason:   "late" | "rate_changed" | …
+  note?:    &lt;string&gt;
+}
+
+Withdrawal {                      // gives way
+  id:        "wdr_…"
+  withdraws: &lt;record id&gt;          // the signer's own record (or dispute)
+  note?:     &lt;string&gt;
+}</code></pre>
+<ul><li><strong>Order-free.</strong> Whether a withdrawal takes effect is computed over the whole set of records, like closing a payment request, so a withdrawal that arrives before the conflict is seen still works.</li><li><strong>Final.</strong> A withdrawal can't be withdrawn. A later change of mind is a new, ordinary record.</li><li><strong>Kept.</strong> Withdrawn records stay in the ledger with their signatures, since the ledger is append-only and sync must still verify them. They are read as withdrawn.</li><li><strong>Crossing withdrawals are harmless.</strong> If both give way at once, both records are withdrawn and the matter is as before either was written. Each was willing to lose, so nobody is cheated. The app says so, and they start again.</li></ul>
+<hr />
+<h2>Routed payments and trades</h2>
+<p>Here it is harder, for three reasons:</p>
+<ul><li><strong>The gainer and the loser need not be friends,</strong> and may not know each other. Intermediaries see only their neighbours (<a href="tip-7-routed-payments.html">TIP-7</a>, partly private payments).</li><li><strong>The record is shared.</strong> Everyone on the route signed it, so nobody can withdraw it without changing other people's legs without their signatures.</li><li><strong>The gainer may be an account made for the purpose,</strong> with no relationship at stake.</li></ul>
+<p>Example: Alice pays Dave through Bob and Carol, and Carol converts euros to hours. Alice collects the signatures, waits a week until Carol's rate has moved, and then commits. Carol loses and Alice gains, and they have never met. This is the option TIP-7 flags for legs in different currencies.</p>
+<pre><code>Alice ──€──&gt; Bob ──€──&gt; Carol ──h──&gt; Dave
+payer                   converts      payee</code></pre>
+<p><strong>Proposal: conflicts travel along friendships.</strong> Carol disputes her incoming leg with Bob, who is her friend and has a relationship at stake, not with Alice. Bob then chooses: give way to Carol and carry the loss himself, or pass the dispute on to his upstream friend, Alice. Each hop settles only with its neighbour. The shared record stays intact, and a settlement is an ordinary compensating record on that one edge.</p>
+<p><strong>Where it stops:</strong> at the first hop that gives way, or at the payer. If the payer is a throwaway account, it stops at the friend who accepted that account and gave it credit. That is where it belongs: a <a href="glossary.html#trust-limit">trust limit</a> is how much you are willing to lose to that person. Fake accounts can't push a loss past whoever trusted them.</p>
+<p>What it costs:</p>
+<ul><li><strong>A hop in the middle can end up out of pocket.</strong> If it gives way downstream and isn't compensated upstream, it loses although it did nothing but vouch for a friend, as in life when someone you introduced cheats.</li><li><strong>Disputes leak.</strong> Passing one on tells the upstream friend that someone downstream complained, and what evidence can travel without revealing the route is open.</li><li><strong>It doesn't replace caution.</strong> Converting hops will still cap each payment, and keep trust low toward friends who route for strangers.</li></ul>
+<hr />
+<h2>In the UI</h2>
+<ul><li>A "Needs your decision" card on the friend page and among the waiting items, with one OS notification.</li><li>The records side by side: "You cancelled at 14:02 · Bob accepted at 14:01 (arrived 14:40)". Below them, what each outcome means: "Trade stands: Bob owes you €60 instead of 2 h."</li><li>Buttons: <em>Let Bob's stand</em> (withdraw mine), <em>Propose a split…</em>, <em>Message Bob</em>.</li><li>When the other side settles: a toast, and the card shows how it ended.</li></ul>
+<hr />
+<h2>Relationship to other designs</h2>
+<ul><li><strong><a href="ordered-ledgers.html">Should ledgers be ordered?</a></strong> Order narrows what can conflict (completeness, latest-wins values), and this TIP handles what's left. It is also the fallback for the automatic fork merge, whenever the record it drops moved value.</li><li><strong><a href="tip-7-routed-payments.html">TIP-7</a>.</strong> Its rate risk on legs in different currencies is a conflict of the routed kind.</li><li><strong><a href="tip-8-bilateral-checkpoints.html">TIP-8</a>.</strong> A checkpoint can't be signed while a conflict between the two is open. Signing one ends disputes about the records it covers, so the window for raising a dispute closes there.</li><li><strong><a href="tip-9-offline-intermediaries.html">TIP-9</a>.</strong> Two budget uses that conflict (its equivocation question) are a detected conflict between Alice and Bob.</li><li><strong><a href="friendship-default.html">Defaulting</a>.</strong> The exit when a conflict isn't settled.</li></ul>
+<hr />
+<h2>Open questions</h2>
+<ol><li><strong>Which record types can conflict,</strong> and each one's detection rule. Each belongs in that type's own design: trades in <a href="tip-12-trading.html">TIP-12</a>, routed commits in TIP-7.</li><li><strong>The suspended state:</strong> "as if the disputed records hadn't happened" for every type, or chosen per type?</li><li><strong>Scope of a dispute:</strong> only records that bind someone other than their author (accepts, routed commits), or any record, including "the lamp never came"? Tally isn't escrow, but a visible, signed complaint may still be useful.</li><li><strong>One record for meeting halfway:</strong> should a withdrawal be able to carry a compensating amount, so a split is one record instead of two?</li><li><strong>Dispute window:</strong> until the next checkpoint only, or also a time limit?</li><li><strong>Routed evidence:</strong> what a hop passes on with a dispute, and how much that reveals about the route.</li><li><strong>Pressure:</strong> should an open conflict block anything besides checkpoints, such as new trades with that friend or routing through them?</li></ol>
+<hr />
+<h2>Implementation notes</h2>
+<ol><li>Two new durable record types: <code>dispute</code> and <code>withdrawal</code>.</li><li><code>getOpenConflicts(ledger, myId)</code> is derived from the ledger like <code>getOpenPaymentRequests</code>: a set computation with no stored state, so the result doesn't depend on arrival order.</li><li>Tally derivation skips withdrawn records and suspends records in an open conflict.</li><li>Comes before, or together with, the first record type that can conflict. Nothing implemented today needs it.</li></ol>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

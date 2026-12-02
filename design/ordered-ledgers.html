@@ -19,8 +19,8 @@
 <ul>
   <li><strong>Latest-wins values</strong> — a name change, a trust-limit change, notification preferences. Two changes made close together are applied in arrival order, so two devices can end up with different "latest" values.</li>
   <li><strong>State changes of the friendship</strong> — accept, default, reactivation. Records written while a friend was offline may describe a relationship that has since changed.</li>
-  <li><strong>Crossing records</strong> — a cancel crossing a payment for the same request. Today both are kept and the user is told; nothing decides which came first.</li>
-  <li><strong>Conditional records</strong> — anything valid only against a known state, such as a future offer to exchange one currency for another at a fixed rate. Without an order, "the state when this was signed" cannot be stated.</li>
+  <li><strong>Crossing records</strong> — a cancel crossing a payment for the same request. Today both are kept and the user is told; nothing decides which came first. <a href="tip-10-conflict-resolution.html">TIP-10</a> proposes leaving such cases to the two people when value depends on the answer.</li>
+  <li><strong>Conditional records</strong> — anything valid only against a known state, such as a future offer to exchange one currency for another at a fixed rate. Without an order, "the state when this was signed" cannot be stated. <a href="tip-12-trading.html">TIP-12</a> avoids the need: offers state fixed amounts, and rules bind nobody until their owner's app answers.</li>
   <li><strong>Completeness</strong> — with a set, a device cannot tell "we are in sync" from "a record never arrived". Recovery from a friend proves each record is genuine, not that none are missing.</li>
 </ul>
 <p>Whether the ledger is <em>stored</em> per user or per connection is a separate question. Order is about the bilateral slice either way; storing per connection mostly makes that slice easier to sync, checkpoint and delete as a unit.</p>
