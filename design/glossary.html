@@ -385,6 +385,14 @@
       <dd>The signature scheme and curve behind Nostr identities and
         <a href="#authorship">authorship proofs</a>.</dd>
 
+      <dt id="post-quantum"><a class="term-self" href="#post-quantum">Post-quantum keys, Hybrid, Binding</a></dt>
+      <dd>Proposed: a second set of keys per user (ML-KEM for encryption,
+        ML-DSA for signatures) that stays secure even if secp256k1 falls.
+        <em>Hybrid</em> encryption or signatures use both kinds of key and hold if
+        either does. The <em>binding</em> is the record that ties these keys to
+        an npub, kept by each friend. See
+        <a href="tip-13-key-scheme-upgrade.html">TIP-13</a>.</dd>
+
       <dt id="tip"><a class="term-self" href="#tip">TIP</a></dt>
       <dd>Tally Improvement Proposal: a design page in the TIPs group of Design.
         See the <a href="tips.html">TIPs index</a> for the implemented-vs-draft

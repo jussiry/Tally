@@ -75,6 +75,8 @@ window.DESIGN_PAGES = [
     summary: "Any currency, including ones users define, every IOU at face value; a tally per currency." },
   { group: "TIPs", href: "tip-12-trading.html", title: "TIP-12 Trading", status: "proposal",
     summary: "Exchange between currencies by signed offer and acceptance, by hand or by your own rules." },
+  { group: "TIPs", href: "tip-13-key-scheme-upgrade.html", title: "TIP-13 Key scheme security upgrade", status: "proposal",
+    summary: "Post-quantum keys bound to each npub; hybrid encryption and signatures, friend by friend." },
 
   { group: "Tooling", href: "tooling.html", title: "Tooling", status: "reference" },
   { group: "Tooling", href: "build.html", title: "Build & runtime", status: "reference" },

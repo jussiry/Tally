@@ -78,7 +78,7 @@
 <p><strong>C → A:</strong> C clips to its own edge: <code>M = min(running_min, Z)</code> where Z = C_owes_A. C returns the final amount:</p>
 <pre><code>{ path: [A,B,C], final_amount: M }</code></pre>
 <h3>Phase 2b — Signing (permanent)</h3>
-<p>Now that M is known, all participants sign the same canonical record. A creates it and passes it around the loop for sequential signing:</p>
+<p>Now that M is known, all participants sign the same canonical record. A creates it and passes it around the loop for sequential signing. The record, its signature list and its validation are the multi-party record shared with routed payments (<a href="tip-7-routed-payments.html">TIP-7</a> §Relationship to TIP-2), whichever lands first.</p>
 <p><strong>A → B → C:</strong> each adds their signature over <code>{path, cancel_amount: M}</code>.</p>
 <p>C, holding all three signatures, broadcasts the completed record to A and B.</p>
 <h3>Final cancellation record</h3>
@@ -87,18 +87,19 @@
   payload: {
     path:          [A, B, C]   // ordered: each node cancels their debt to the next
     cancel_amount: M
-    signatures: {
-      A: &lt;sig over {path, cancel_amount: M}&gt;,
-      B: &lt;sig over {path, cancel_amount: M}&gt;,
-      C: &lt;sig over {path, cancel_amount: M}&gt;
-    }
+    signatures: [            // one authorship proof per node, each over {path, cancel_amount: M}
+      { by: A, authorship: { scheme: …, … } },
+      { by: B, authorship: { scheme: …, … } },
+      { by: C, authorship: { scheme: …, … } }
+    ]
   }
 }</code></pre>
+<p>Each signature is a scheme-tagged <a href="glossary.html#authorship">authorship proof</a> (<code>js/peer/authorship.js</code>), not a bare Schnorr signature, and nothing assumes its size. Then the move to post-quantum keys (<a href="tip-13-key-scheme-upgrade.html">TIP-13</a>) adds a scheme without changing this record, and participants may sign with different schemes during the transition.</p>
 <p>Each participant writes this same record to their own ledger. The ledger handler applies it:</p>
 <ul><li>For A: reduce A's debt to B by M.</li><li>For B: reduce B's debt to C by M.</li><li>For C: reduce C's debt to A by M.</li></ul>
 <p>Which edge to reduce is determined by each node's position in <code>path</code>: node at index <code>i</code> reduces their debt to node at index <code>(i+1) % len(path)</code>.</p>
 <p>The entry is valid if and only if:</p>
-<ol><li>All signatures in <code>path</code> are present and verify against <code>{path, cancel_amount}</code>.</li><li><code>cancel_amount ≤ current_debt</code> on this node's edge (verified before writing).</li></ol>
+<ol><li>Every node in <code>path</code> has exactly one entry in <code>signatures</code>, and its proof verifies against <code>{path, cancel_amount}</code> under the scheme it names.</li><li><code>cancel_amount ≤ current_debt</code> on this node's edge (verified before writing).</li></ol>
 <p>Condition 2 is the sole correctness guard for concurrent cancellations — no additional deduplication mechanism is needed.</p>
 <hr />
 <h2>Privacy Analysis</h2>
@@ -129,7 +130,7 @@
 <ol><li><strong>When to initiates</strong> a loop searches and how to deal with <strong>WebRTC connection (actively peers) vs. server connection (partly active peers)</strong>? WebRTC connections can be querried more performantly</li><li><strong>Re-initiation after stall.</strong> After a signing pass evaporates, should the coordinator automatically retry after a backoff, or wait for the next new tally to trigger a fresh search?</li><li><strong>Maximum path length in practice.</strong> In a community of 30 people with average 5 friends each, what fraction of debts participate in 3-hop vs 4-hop cycles? Empirical data would inform whether 4-hop is worth the extra complexity.</li><li><strong>Notification UX.</strong> Should the user see "€15 cancelled in a 3-way loop with Bob and Carol"? Silent is simpler; notification is better for trust and transparency. Probably notification for v1.</li><li><strong>Search frequency throttling.</strong> Re-run when a new tally is created, and at most once per hour otherwise — or trigger on peer reconnect.</li><li><strong>Multi-currency loops.</strong> A future with multiple currencies (<a href="tip-11-currencies.html">TIP-11</a>) requires matching loop edges by currency before attempting cancellation.</li></ol>
 <hr />
 <h2>Implementation Notes</h2>
-<ul><li>New ephemeral peer message kinds: <code>loop_search</code>, <code>loop_found</code>, <code>loop_cancel_negotiate</code>, <code>loop_cancel_sign</code>.</li><li>New ledger entry type: <code>loop_cancellation</code>.</li><li>New command: <code>cancelLoop(path, cancelAmount)</code> — analogous to <code>createTransaction</code>.</li><li>Phase 1 state: in-memory <code>Set&lt;search_id&gt;</code> with TTL expiry. Not persisted to IndexedDB.</li><li>Phase 2 state: none. All negotiation and signing messages are fire-and-forget.</li><li>Signature payload: <code>{path, cancel_amount}</code> — no IDs required.</li></ul>
+<ul><li>New ephemeral peer message kinds: <code>loop_search</code>, <code>loop_found</code>, <code>loop_cancel_negotiate</code>, <code>loop_cancel_sign</code>.</li><li>New ledger entry type: <code>loop_cancellation</code>.</li><li>New command: <code>cancelLoop(path, cancelAmount)</code> — analogous to <code>createTransaction</code>.</li><li>Phase 1 state: in-memory <code>Set&lt;search_id&gt;</code> with TTL expiry. Not persisted to IndexedDB.</li><li>Phase 2 state: none. All negotiation and signing messages are fire-and-forget.</li><li>Signature payload: <code>{path, cancel_amount}</code> — no IDs required. Signed with the authorship-proof machinery through the multi-party record helpers shared with <a href="tip-7-routed-payments.html">TIP-7</a>.</li></ul>
   </main>
   <script src="assets/pages.js"></script>
   <script src="assets/design.js"></script>
