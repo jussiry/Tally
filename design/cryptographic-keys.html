@@ -1,0 +1,89 @@
+<!doctype html>
+<!--
+  cryptographic-keys.html — every key and cryptographic scheme Tally uses, why
+  each one is needed, and its strengths and weaknesses. Written from
+  app/js/crypto/, app/sw.js, app/js/commands/offline-claim.js and
+  server/push/push-service.js on 2026-12-10.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Cryptographic keys — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="reference"
+    data-files="js/crypto/secp256k1.js js/crypto/nostr-event.js js/crypto/nip44.js js/crypto/nip49.js js/crypto/peer-crypto.js js/crypto/key-provider.js js/peer/authorship.js js/peer/envelope.js">
+<h1>Cryptographic keys</h1>
+<p class="lede">Every key and cryptographic scheme Tally uses, and why each is needed. Tally holds one long-term secret per user, the secp256k1 key. Every other scheme is either derived from it, protects it, or belongs to the browser rather than to Tally. Planned changes are in <a href="tip-13-key-scheme-upgrade.html">TIP-13</a>.</p>
+
+<h2 id="overview">At a glance</h2>
+<div class="table-scroll"><table><thead><tr><th>Scheme</th><th>Job</th><th>Why this one</th></tr></thead><tbody>
+<tr><td><a href="#identity">secp256k1 key pair</a></td><td>Who a user is</td><td>The Nostr identity format, so keys work with Nostr signers and backups</td></tr>
+<tr><td><a href="#schnorr">Schnorr in a Nostr event</a></td><td>Proving who wrote a record</td><td>The only thing an external signer will sign</td></tr>
+<tr><td><a href="#nip44">NIP-44 v2</a></td><td>Encrypting messages and push hints</td><td>Needs no extra keys, external signers support it, and it hides message length</td></tr>
+<tr><td><a href="#aes">AES-256-GCM (legacy)</a></td><td>Reading old envelopes and hints</td><td>Decrypt only, to drain what older clients queued</td></tr>
+<tr><td><a href="#nip49">NIP-49: scrypt + XChaCha20-Poly1305</a></td><td>Backing up and moving the key</td><td>Starts from a passphrase, not a key</td></tr>
+<tr><td><a href="#commitments">SHA-256 commitments</a></td><td>Recognising who opened a link</td><td>Lets the secret stay out of the signed record</td></tr>
+<tr><td><a href="#browser">TLS, DTLS, Web Push, VAPID</a></td><td>The connections themselves</td><td>Required by the platform; not chosen by Tally</td></tr>
+</tbody></table></div>
+
+<h2 id="identity">The identity key: secp256k1</h2>
+<p>A user <em>is</em> a secp256k1 key pair: the <a href="glossary.html#nostr"><code>npub</code></a> is their id everywhere, the <code>nsec</code> is the secret. It is created on first start (<code>js/utils/nostr-keys.js</code>) or brought in from a backup or a NIP-07 extension.</p>
+<ul><li><strong>Why secp256k1:</strong> Nostr uses it. That gives users ready-made key formats (NIP-19), backups other apps can read (NIP-49), and keys that can live in a signer extension (<a href="tip-6-external-nostr-key-storage.html">TIP-6</a>) instead of the app. A different curve would mean building all of that alone.</li><li><strong>Why it is used both to sign and to encrypt:</strong> the friend's npub is all a sender needs, so there are no separate encryption keys to publish, swap or keep in sync. Nostr does the same, and signers only offer it that way.</li></ul>
+<p><strong>Strengths:</strong> one id, short (32 bytes), easy to put in links and QR codes; mature, audited library (<code>@noble/curves</code>, vendored in <code>js/vendor/</code>).<br />
+<strong>Weaknesses:</strong></p>
+<ul><li>A single point of failure: whoever has the nsec can both sign and decrypt as the user, for all past and future messages.</li><li>With the <code>local</code> signer the key sits <strong>unencrypted in IndexedDB</strong> (<code>user.private_key_hex</code>). Anyone with access to the browser profile has it. NIP-07 keeps it in the extension instead, and <a href="tip-14-encrypted-local-storage.html">TIP-14</a> proposes locking the whole stored state.</li><li>A 256-bit curve, a class now under suspicion (<a href="tip-13-key-scheme-upgrade.html">TIP-13</a> §Motivation), and breakable by a future quantum computer.</li><li>No key rotation: losing the key means losing the identity (<a href="tip-1-user-merge.html">TIP-1</a> moves friends to a new key).</li><li>WebCrypto has no secp256k1, so it runs in JavaScript, which is slow (<a href="plan-performance.html">Performance</a>).</li></ul>
+
+<h2 id="schnorr">Authorship proofs: BIP-340 Schnorr inside a Nostr event</h2>
+<p>Every durable record carries an <a href="glossary.html#authorship">authorship proof</a>: a signed Nostr event of Tally's private kind 177700 whose content is the record (<code>js/crypto/nostr-event.js</code>, <code>js/peer/authorship.js</code>). It is never published to Nostr relays.</p>
+<ul><li><strong>Why a signature at all, when messages are already encrypted:</strong> encryption only proves the message came from <em>someone holding the shared key</em>, that is, one of the two friends. During <a href="glossary.html#sync">sync</a> records are forwarded by others, for example to a user's new device or by the other side of the friendship, so each record must prove its author on its own.</li><li><strong>Why wrapped in a Nostr event, not a raw signature over the record:</strong> a NIP-07 extension won't sign arbitrary bytes, only events. Wrapping makes the local key and the extension produce the same proof.</li><li>The older scheme, a raw Schnorr signature over the canonical digest (<code>tally-canonical-schnorr-v1</code>), is still verified for records signed before the change, and never written.</li></ul>
+<p><strong>Strengths:</strong> small (64-byte signatures), deterministic event ids, every record verifiable by anyone who has it. The proof's <code>scheme</code> field lets new schemes be added (<a href="tip-13-key-scheme-upgrade.html">TIP-13</a> Part 0).<br />
+<strong>Weaknesses:</strong> the event repeats the record as JSON, so a proof is roughly twice the record's size. Old verifiers can only be retired once history is checkpointed (<a href="tip-8-bilateral-checkpoints.html">TIP-8</a>). The proof is permanent and transferable: anyone holding a record can show others who wrote it, so nothing is deniable.</p>
+
+<h2 id="nip44">Messages and push hints: NIP-44 v2</h2>
+<p>Every <a href="glossary.html#envelope">envelope</a> (version 3) and every <a href="glossary.html#push-hint">push hint</a> is encrypted with NIP-44 v2 (<code>js/crypto/nip44.js</code>). Steps: secp256k1 ECDH between the two users' keys, HKDF-SHA256 to a per-pair <em>conversation key</em>, then per message a random nonce, ChaCha20 encryption of padded plaintext and an HMAC-SHA256 tag.</p>
+<ul><li><strong>Why this one:</strong> it is a published, audited Nostr standard with test vectors (<code>tests/nip44/</code>). NIP-07 extensions offer <code>nip44.encrypt</code>, so encryption works without the key ever entering the app. Its padding hides the exact length of a message, so the relay can't tell a short receipt from a transaction by size. It is pure JavaScript, so the service worker can use it too.</li><li><strong>Why not the transport's own encryption:</strong> the relay stores envelopes for offline friends and must not be able to read them, and the same envelope travels over WebRTC or the relay. Encrypting end to end once covers every path.</li></ul>
+<p><strong>Strengths:</strong> ChaCha20 and HMAC are fast and simple, and length padding gives some privacy.<br />
+<strong>Weaknesses:</strong></p>
+<ul><li><strong>No forward secrecy:</strong> one conversation key per pair, for good. Leak either key, or break secp256k1, and every message ever exchanged can be read, including ones recorded long ago.</li><li>The plaintext limit is 64 KiB, so sync replies are split (<code>SYNC_DATA_BATCH_BYTES</code> in <code>js/peer/client.js</code>).</li><li>Routing fields (from, to, id) stay in the clear for the relay.</li><li>Push hints are decrypted in the service worker with the stored key, so NIP-07 users, whose key the worker can't reach, get a generic notification.</li></ul>
+
+<h2 id="aes">Legacy: AES-256-GCM</h2>
+<p>Envelope version 2 and early push hints used AES-256-GCM, keyed with SHA-256 of the raw secp256k1 ECDH value (<code>js/crypto/peer-crypto.js</code>, <code>app/sw-crypto-entry.js</code>). It is <strong>decrypt-only</strong>: kept so envelopes and hints queued by older clients can still be read.</p>
+<p><strong>Strengths:</strong> native WebCrypto, fast.<br />
+<strong>Weaknesses:</strong> no length padding, an improvised key derivation, and none of NIP-44's external-signer support, which is why it was replaced. Relay queues are held only in memory, so once no client older than envelope v3 is left, the path can be removed.</p>
+
+<h2 id="nip49">Backup and transfer: NIP-49 (scrypt + XChaCha20-Poly1305)</h2>
+<p>"Transfer to another device" shows the nsec as an <code>ncryptsec…</code> string, and the welcome page logs in from one (<code>js/crypto/nip49.js</code>). The key is encrypted under scrypt(passphrase) with XChaCha20-Poly1305.</p>
+<ul><li><strong>Why not reuse NIP-44:</strong> there is no second key to do ECDH with, only a passphrase a person can remember. A passphrase is far easier to guess than a key, so it needs a deliberately slow key derivation: scrypt with N = 2<sup>16</sup>, about 64 MB and a second per guess on a laptop.</li><li><strong>Why XChaCha20-Poly1305:</strong> its 24-byte random nonce is safe to pick at random, and the Poly1305 tag makes a wrong passphrase fail cleanly instead of yielding a wrong key.</li><li><strong>Why NIP-49:</strong> the same string works in other Nostr apps, so it is also a backup that doesn't depend on Tally.</li></ul>
+<p><strong>Strengths:</strong> symmetric only, so unaffected by curve weaknesses; costly to brute-force; the same string can be kept as a long-term backup.<br />
+<strong>Weaknesses:</strong> only as strong as the passphrase. The string never changes, so anyone who copies it can guess offline for as long as they like. It holds the nsec, so it fails along with secp256k1 (<a href="tip-13-key-scheme-upgrade.html">TIP-13</a> Part 1 adds a second secret to it).</p>
+
+<h2 id="commitments">Record links: SHA-256 commitments</h2>
+<p>A <a href="tip-4-add-record-by-link.html">record link</a> carries a 32-byte random secret in the URL fragment, which browsers never send to a server. The author's signed <code>offline_claim</code> entry holds only SHA-256(secret). Whoever opens the link sends the secret back, and the author's app accepts them if it hashes to the commitment (<code>js/commands/offline-claim.js</code>, <code>js/peer/handlers.js</code>).</p>
+<ul><li><strong>Why a hash and not a key or signature:</strong> the person opening the link has no Tally key yet, so a shared secret is all there is to prove. The entry is synced to the author's other devices, so storing only the hash means those devices can still recognise the opener without the secret sitting in the ledger.</li></ul>
+<p><strong>Strengths:</strong> one-way hashing is unaffected by any curve weakness, and 256 bits can't be guessed.<br />
+<strong>Weaknesses:</strong> the link <em>is</em> the credential. Anyone it is forwarded to, or who sees it in chat history, can claim it first.</p>
+<p>SHA-256 also names things without any secret: Nostr event ids, and the proposed <a href="tip-11-currencies.html">currency</a> ids.</p>
+
+<h2 id="browser">Layers the browser and server provide</h2>
+<p>These protect the connections, not Tally's data. Tally doesn't pick their algorithms and can't remove them.</p>
+<div class="table-scroll"><table><thead><tr><th>Layer</th><th>What it does</th><th>Why it is still needed</th></tr></thead><tbody>
+<tr><td>TLS (HTTPS, <code>wss://</code> to the <a href="relay-servers.html">relay</a>)</td><td>Encrypts the app download and the relay connection</td><td>Stops a network attacker from serving a tampered app, and hides routing fields from the network.</td></tr>
+<tr><td>DTLS on WebRTC data channels</td><td>Encrypts direct peer connections; keys are ECDHE with self-signed ECDSA P-256 certificates</td><td>WebRTC refuses to run without it. Envelopes inside are already encrypted, and nothing checks the certificate against a Tally identity, so it adds only privacy from the network.</td></tr>
+<tr><td>Web Push encryption (RFC 8291: P-256 ECDH + AES-128-GCM)</td><td>Encrypts the push payload to the browser's subscription key</td><td>Browsers require it. The hint inside is already NIP-44.</td></tr>
+<tr><td>VAPID (ES256 on P-256, <code>server/push/push-service.js</code>)</td><td>Proves to push services (FCM, Mozilla, Apple) that pushes come from this relay</td><td>Push services reject unsigned requests. Its key pair is the server's own, not a user's.</td></tr>
+</tbody></table></div>
+<p><strong>Weakness shared by all four:</strong> they rest on 256-bit curves (X25519 or P-256), except where the browser and server negotiate post-quantum TLS. That doesn't matter for Tally's data, since the NIP-44 layer is what protects it, but it does matter for routing metadata.</p>
+
+<h2 id="randomness">Randomness</h2>
+<p>All secrets and nonces come from <code>crypto.getRandomValues</code>: key generation, NIP-44 and NIP-49 nonces, scrypt salts, link secrets. Record and message ids use <code>crypto.randomUUID</code>; they only need to be unique, not secret.</p>
+
+<h2 id="why-several">Why not fewer schemes</h2>
+<ul><li><strong>Signing and encrypting are separate jobs.</strong> Encryption can't show a third party who wrote a record, and signing hides nothing, so both are needed.</li><li><strong>Different starting points.</strong> Messages start from two keys (ECDH), backups from a passphrase (scrypt), link claims from a secret shared before the opener has any key (hash). Each start needs its own scheme.</li><li><strong>What external signers allow.</strong> NIP-07 extensions sign events and encrypt with NIP-44, and nothing else. That rules out raw signatures and the old AES path for users who keep their key outside the app.</li><li><strong>The platform's own layers</strong> come with the browser and can't be swapped for Tally's.</li><li><strong>What can go:</strong> the AES-256-GCM decrypt path (<a href="#aes">above</a>) and, after checkpoints, the legacy raw Schnorr verifier. Beyond those, each remaining scheme has a job no other one can do.</li></ul>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>
