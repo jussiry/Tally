@@ -42,6 +42,7 @@ window.DESIGN_PAGES = [
   { group: "UI", href: "render-flow.html", title: "Render flow", status: "reference" },
 
   { group: "Security", href: "security.html", title: "Security", status: "reference" },
+  { group: "Security", href: "cryptographic-keys.html", title: "Cryptographic keys", status: "reference" },
   { group: "Security", href: "plan-performance.html", title: "Performance", status: "reference" },
 
   { group: "TIPs", href: "tips.html", title: "TIPs", status: "reference" },
@@ -77,6 +78,8 @@ window.DESIGN_PAGES = [
     summary: "Exchange between currencies by signed offer and acceptance, by hand or by your own rules." },
   { group: "TIPs", href: "tip-13-key-scheme-upgrade.html", title: "TIP-13 Key scheme security upgrade", status: "proposal",
     summary: "Post-quantum keys bound to each npub; hybrid encryption and signatures, friend by friend." },
+  { group: "TIPs", href: "tip-14-encrypted-local-storage.html", title: "TIP-14 Encrypted local storage", status: "proposal",
+    summary: "Lock the app's stored data with a passphrase or passkey; notifications without exposing keys." },
 
   { group: "Tooling", href: "tooling.html", title: "Tooling", status: "reference" },
   { group: "Tooling", href: "build.html", title: "Build & runtime", status: "reference" },

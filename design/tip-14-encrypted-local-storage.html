@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TIP-14 Encrypted local storage — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="proposal"
+    data-files="js/storage/indexeddb.ts js/crypto/nip49.js sw.js sw-crypto-entry.js js/push/push-subscribe.js server/push/push-service.js">
+<h1>TIP-14: Encrypted Local Storage</h1>
+<div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-14</td></tr><tr><td>Title</td><td>Encrypted local storage — locking the app with a passphrase</td></tr><tr><td>Status</td><td>Draft</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-12-10</td></tr><tr><td>Related</td><td><a href="tip-5-os-notifications.html">TIP-5</a>, <a href="tip-7-routed-payments.html">TIP-7</a>, <a href="tip-13-key-scheme-upgrade.html">TIP-13</a>, <a href="cryptographic-keys.html">Cryptographic keys</a></td></tr></tbody></table></div>
+<hr />
+<h2>Summary</h2>
+<p>Today the whole app state, including the user's private key and ledger, sits in IndexedDB in plain text (<a href="cryptographic-keys.html#identity">Cryptographic keys</a>). This TIP lets a user lock it. A random data key encrypts the entire state, and the data key is stored only in wrapped form: wrapped with a key derived from a passphrase by scrypt, as the Transfer backup does, and optionally also with a passkey for unlocking by fingerprint or face. Opening the app asks for one of them.</p>
+<p>The service worker can't unlock anything, because nobody is there to type the passphrase. While the app is locked, notifications are generic at first. Later the sender encrypts the notification to the browser's own push subscription key, which the browser holds and which IndexedDB never contains (§Service worker).</p>
+<hr />
+<h2>What it protects against</h2>
+<p>Encryption at rest only helps while the app is <em>locked</em>. Be precise about what that covers:</p>
+<div class="table-scroll"><table><thead><tr><th>Protected</th><th>Not protected</th></tr></thead><tbody>
+<tr><td>
+<ul><li>A copied browser profile: a backup, a synced profile folder, a stolen laptop with no disk encryption.</li><li>Software or a person reading the profile files while Tally is locked.</li><li>Someone else using the same browser profile who opens DevTools or the app while it is locked.</li><li>Forensic copies of the device.</li></ul>
+</td><td>
+<ul><li>Anyone using the app while it is unlocked.</li><li>Code running inside the app's origin: a compromised build, a malicious extension with access to the page, or a keylogger. Such code can capture the passphrase or the unlocked key.</li><li>Data that has already left the device: messages at the relay, push services, friends' copies.</li></ul>
+</td></tr></tbody></table></div>
+<p>The operating system's disk encryption (FileVault, BitLocker, Android and iOS file encryption) already covers a powered-off stolen device. This TIP adds protection while the device is on and someone other than the user can reach the browser profile.</p>
+<hr />
+<h2>Design</h2>
+<h3>Keys</h3>
+<pre><code>data key   = 32 random bytes                       // encrypts the state; never stored in clear
+state      = AES-256-GCM(data key, nonce, root_state JSON)   // fresh 12-byte nonce per save
+wrap_pass  = scrypt(NFKC(passphrase), salt, N=2^log_n, r=8, p=1)  → wraps the data key
+wrap_key   = WebAuthn PRF output from a passkey (optional)       → wraps the same data key</code></pre>
+<p>Stored in clear, in a separate <code>lock</code> record: the salt, <code>log_n</code>, each wrapped copy of the data key, and the passkey's credential id. Everything else is encrypted.</p>
+<ul><li><strong>Why a separate data key</strong> rather than encrypting the state with the passphrase key itself: changing the passphrase or adding a passkey rewraps 32 bytes instead of re-encrypting the state, and several unlock methods open the same data.</li><li><strong>Why scrypt:</strong> it is what NIP-49 and the Transfer backup already use (<code>js/crypto/nip49.js</code>), so the code and the parameters are proven here. It is memory-hard, which makes graphics cards and custom hardware much less of an advantage for an attacker. Argon2id (available in the vendored noble hashes) would do as well. Using one memory-hard function everywhere matters more than which one.</li><li><strong>Why AES-256-GCM for the state</strong> and not XChaCha20-Poly1305 as in NIP-49: it is native WebCrypto, so encrypting a ledger of several megabytes on every save is fast. The unlocked data key can also be held as a non-extractable <code>CryptoKey</code> that page script can use but not read out. A random 96-bit nonce is safe for billions of saves under one key, far beyond an app's lifetime, and the data key changes whenever the passphrase does.</li></ul>
+<h3>What is encrypted</h3>
+<p>The state is already one record (<code>root_state</code> in <code>js/storage/indexeddb.ts</code>), so encrypting all of it is also the simplest: one blob in, one blob out. Nothing then needs a decision about which fields are sensitive.</p>
+<ul><li><strong>Encrypted:</strong> the whole <code>root_state</code>. That includes the private key, the ledger, friends, relays, outbox and settings, plus anything later TIPs add, such as the <a href="tip-13-key-scheme-upgrade.html">TIP-13</a> post-quantum seed.</li><li><strong>Left in clear:</strong> the <code>lock</code> record, the app-icon badge count, and the stored version number in <code>localStorage</code>. None of these says anything about the user.</li><li><strong>To move into the state or strip:</strong> the error-report log in <code>localStorage</code> (<code>js/ui/error-report.js</code>), which can name peers and message types.</li><li><strong>Leaked anyway:</strong> the size of the encrypted blob roughly shows how long the ledger is.</li></ul>
+<h3>Passphrase strength</h3>
+<p>scrypt makes <em>each guess</em> slow, about a second on a laptop at <code>log_n</code> = 16. It can't make a weak passphrase strong. An attacker with a copied profile guesses offline, in parallel, for as long as they like. At a generous 10,000 guesses per second:</p>
+<div class="table-scroll"><table><thead><tr><th>Passphrase</th><th>Guesses</th><th>Time to try them all</th></tr></thead><tbody>
+<tr><td>6-digit PIN</td><td>10<sup>6</sup></td><td>under 2 minutes</td></tr>
+<tr><td>8 random lowercase letters</td><td>2 × 10<sup>11</sup></td><td>about 8 months</td></tr>
+<tr><td>4 random words from a 7,776-word list</td><td>4 × 10<sup>15</sup></td><td>about 12,000 years</td></tr>
+<tr><td>5 random words</td><td>3 × 10<sup>19</sup></td><td>about 90 million years</td></tr>
+</tbody></table></div>
+<p>Passwords people make up are far weaker than their length suggests. So the app <strong>offers a generated passphrase of four or five words</strong>, and only accepts one of the user's own after a strength estimate. A short PIN is only safe where hardware limits the guessing, which is what passkeys give (below).</p>
+<h3>Unlocking</h3>
+<ul><li><strong>Passphrase:</strong> always available, and the recovery method.</li><li><strong>Passkey</strong> (optional): the WebAuthn <code>prf</code> extension gets a secret from a passkey after a fingerprint, face or device PIN. The secret never leaves the authenticator unasked, and the device's secure hardware limits how fast it can be guessed. This makes daily unlocking a touch instead of typing. Browser support for PRF is recent and uneven, so check it before implementing. A passkey synced through the user's password manager brings the unlock secret to their other devices too.</li><li><strong>Session:</strong> once unlocked, the data key stays in memory as a non-extractable <code>CryptoKey</code> until the tab closes or after an idle timeout the user picks. Other open tabs receive it over a <code>BroadcastChannel</code> (a <code>CryptoKey</code> can be posted), so they don't ask again.</li><li><strong>No lock:</strong> today's behaviour, kept as an explicit choice. Dev seeding (<code>/?seed=</code>) and the peer helper keep using it.</li></ul>
+<h3>While locked</h3>
+<p>Nothing that needs a key can run: no connection to relays (the relay list is in the state too), no sync, no signing. Friends' messages wait in the relays' store-and-forward queues and arrive on unlock (<a href="relay-servers.html">Relay servers</a>). Friends see the user as offline, as they do when the app is closed. Recurring payments already wait for the app to be open (<a href="feature-recurring-payments.html">Recurring payments</a>).</p>
+<h3>Turning the lock on</h3>
+<p>The app encrypts the state, writes the <code>lock</code> record, and deletes the plaintext record. Browsers don't promise to wipe deleted IndexedDB data from disk at once: old copies can survive in the database files until the browser compacts them. So offer the lock during onboarding, before the ledger holds anything, and say plainly that turning it on later protects new data fully and old data only once the browser compacts its files.</p>
+<h3>Forgotten passphrase</h3>
+<p>The local data can't be recovered, by design. Little is lost:</p>
+<ul><li>The <strong>identity</strong> comes back from the Transfer backup (<code>ncryptsec</code>), or from the NIP-07 extension.</li><li>The <strong>ledger</strong> comes back from friends and the user's other devices through sync, as it does for a new device.</li></ul>
+<p>So "Forgot passphrase" means erase and log in again, and turning on the lock should first ask the user to make a Transfer backup. Lock and backup are separate passphrases protecting separate copies: the lock guards the copy on this device, the backup the copy that leaves it.</p>
+<hr />
+<h2>Service worker</h2>
+<p>A service worker runs with no user present, usually while the app is closed and so locked. It wakes up for a push, does its work, and is stopped within seconds. Anything it holds in memory is gone by the next push. Its jobs that touch the state:</p>
+<div class="table-scroll"><table><thead><tr><th>Job</th><th>Needs</th><th>While locked</th></tr></thead><tbody>
+<tr><td>Notification text from the push hint (<a href="tip-5-os-notifications.html">TIP-5</a>)</td><td>Today the private key, to decrypt the NIP-44 hint</td><td>See options below</td></tr>
+<tr><td>App-icon badge</td><td>A count kept in clear</td><td>Unchanged</td></tr>
+<tr><td>Signing as a routed-payment hop (<a href="tip-7-routed-payments.html">TIP-7</a>, future)</td><td>The identity key</td><td>Declines, as TIP-7 already specifies for a locked key. <a href="tip-9-offline-intermediaries.html">TIP-9</a> budgets cover hops that can't sign.</td></tr>
+</tbody></table></div>
+<p>Giving the worker the data key in any form that survives between pushes means storing it unprotected, which undoes the lock. The only question is therefore how to give notifications their text without it.</p>
+<h3>Option A — generic notifications while locked (first)</h3>
+<p>No key, no text: "New activity in Tally". This is what NIP-07 users already get, since the worker can't reach their extension. It is zero work and fully safe, at the cost of less useful notifications.</p>
+<h3>Option B — a separate notification key</h3>
+<p>A second key pair, used only for push hints and stored outside the encrypted state. The user announces its public key to friends in the existing <code>notification_prefs</code> message, and senders encrypt hints to it with the same NIP-44 code. A leak exposes notification text only (who sent what, for how much), not the identity key or the ledger. Simple, but it is still a secret in IndexedDB that anyone with the profile can read.</p>
+<h3>Option C — encrypt to the browser's push subscription (recommended)</h3>
+<p>Every push subscription already has its own key pair (<code>p256dh</code>, <code>auth</code>), created and held by the browser. The browser decrypts each push with it (RFC 8291) before the worker sees the payload, and page script can't read the private half. Today the relay does this encryption, so the hint inside must be NIP-44 to hide it from the relay. Instead, the <strong>sender</strong> could encrypt the hint straight to the recipient's subscription:</p>
+<ol><li>Each device announces its subscription's public key and <code>auth</code> secret to friends, inside the encrypted <code>notification_prefs</code> message, and again when the browser changes the subscription.</li><li>The sender encrypts one hint per recipient device with RFC 8291 (P-256 ECDH, HKDF, AES-128-GCM, all native in WebCrypto) and puts the ciphertexts in the envelope.</li><li>The relay posts each ciphertext unchanged to that device's push endpoint, adding only its VAPID signature, which is a header. The <code>web-push</code> library encrypts payloads itself, so the relay needs a small custom send.</li><li>The worker receives plaintext and shows it. No Tally secret is involved.</li></ol>
+<ul><li><strong>Gain:</strong> notification text with nothing secret in IndexedDB, locked or not. It also gives NIP-07 users real notifications.</li><li><strong>Cost:</strong> friends learn each device's push endpoint URL and <code>auth</code> secret, so a friend could read hints meant for that device that other friends send. Each hint is already meant for a friend, so this is a small leak among friends, not to outsiders. Sending to it still needs the relay's VAPID key, so a friend can't push directly. Hints grow with the number of the recipient's devices. Subscriptions must be re-announced when they change.</li><li><strong>Curve:</strong> P-256 is one of the curves <a href="tip-13-key-scheme-upgrade.html">TIP-13</a> treats as suspect. Notification text is short-lived and low in value, and the browser fixes the scheme, so this is acceptable.</li></ul>
+<p>The order: ship the lock with Option A, then move notifications to Option C. Option B is the fallback if C turns out too awkward.</p>
+<hr />
+<h2>Relationship to other designs</h2>
+<ul><li><strong>Transfer (NIP-49)</strong> uses the same KDF for a different copy; see §Forgotten passphrase.</li><li><strong><a href="tip-5-os-notifications.html">TIP-5</a>.</strong> Push hints change as in §Service worker.</li><li><strong><a href="tip-6-external-nostr-key-storage.html">TIP-6</a>.</strong> NIP-07 users already keep the key outside the app. The lock still protects their ledger.</li><li><strong><a href="tip-7-routed-payments.html">TIP-7</a> / <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</strong> A locked hop declines; budgets cover it.</li><li><strong><a href="tip-13-key-scheme-upgrade.html">TIP-13</a>.</strong> The post-quantum seed lives inside the encrypted state. Its new backup format should use the same KDF parameters.</li></ul>
+<hr />
+<h2>Open questions</h2>
+<ol><li><strong>Default:</strong> offer the lock during onboarding, or keep it in settings until it has been tested on real devices?</li><li><strong>KDF cost:</strong> <code>log_n</code> 16 as NIP-49, or higher on desktops? It must stay tolerable on low-end phones.</li><li><strong>Passkeys:</strong> PRF support across target browsers, and whether to allow passkeys without a passphrase at all (no: the passphrase is recovery).</li><li><strong>Idle timeout:</strong> default length, and whether the app locks when hidden on mobile.</li><li><strong>Passphrase check:</strong> which strength estimate, and whether to allow a user's own passphrase at all.</li><li><strong>Option C details:</strong> how the relay matches ciphertexts to subscriptions, and what happens to a hint for a device whose subscription the sender hasn't heard of yet (fall back to Option A).</li></ol>
+<hr />
+<h2>Implementation notes</h2>
+<ul><li><code>js/storage/indexeddb.ts</code>: encrypt on put and decrypt on get when a <code>lock</code> record exists; a new <code>js/crypto/storage-lock.js</code> holds the key wrapping, using <code>scrypt</code> from the vendored noble bundle and AES-GCM from WebCrypto.</li><li>An unlock screen (a new UI module beside <code>welcome-page</code>) shown before the app boots, and lock settings: passphrase, passkey, idle timeout, turn off.</li><li><code>sw.js</code>: when the <code>lock</code> record exists, skip decryption and show the generic notification (Option A).</li><li>Tests: an e2e scenario that locks, reloads, unlocks and syncs; a check that no plaintext of the state remains readable after locking.</li></ul>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>
