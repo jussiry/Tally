@@ -19,11 +19,11 @@ import { getOsNotifyTypes } from "../../js/notify/notification-policy.js";
 import { MessageType } from "../../js/peer/messages.js";
 import { getErrorLog } from "../../js/ui/error-report.js";
 import { describeSchedule } from "../../js/recurring.js";
+import { formatAmount } from "../../js/money.js";
+import { readAmount, readLimit, readTallies, upcastPayload } from "../../js/record-versions.js";
 
-const formatEur = (amount) => {
-  const value = Number(amount);
-  return Number.isFinite(value) ? `€${value.toFixed(2)}` : "€0.00";
-};
+// A Money value from an upcast payload (record-versions.ts).
+const formatMoney = (money) => (money ? formatAmount(money.amount, money.currency) : formatAmount(0));
 
 const getPeerDisplayName = (namesById, peerId, fallback = "") =>
   namesById[peerId] || fallback || peerId;
@@ -32,7 +32,8 @@ const formatLedgerEntry = (entry, myId, namesById, context = {}) => {
   const isOutgoing = entry.from_user_id === myId;
   const peerId = isOutgoing ? entry.to_user_id : entry.from_user_id;
   const peerName = getPeerDisplayName(namesById, peerId);
-  const payload = entry.payload || {};
+  // Every version reads the same once upcast; an unreadable one shows bare.
+  const payload = upcastPayload(entry.type, entry.payload) || {};
 
   switch (entry.type) {
     case MessageType.FRIEND_REQUEST:
@@ -48,27 +49,27 @@ const formatLedgerEntry = (entry, myId, namesById, context = {}) => {
         ? `You rejected friend request from ${peerName}`
         : `${peerName} rejected your friend request`;
     case MessageType.TRUST_LIMIT_SUGGESTION: {
-      const limit = formatEur(payload.credit_limit_eur);
+      const limit = formatMoney(readLimit(payload.trust_limit));
       return isOutgoing
         ? `You suggested trust limit of ${limit} with ${peerName}`
         : `${peerName} suggested trust limit of ${limit}`;
     }
     case MessageType.TRANSACTION_CREATED: {
-      const amount = formatEur(payload.amount_eur);
+      const amount = formatMoney(readAmount(payload));
       const recurring = payload.recurring_id ? " (recurring)" : "";
       return isOutgoing
         ? `You sent ${amount} to ${peerName}${recurring}`
         : `${peerName} sent ${amount} to you${recurring}`;
     }
     case MessageType.PAYMENT_REQUEST: {
-      const amount = formatEur(payload.amount_eur);
+      const amount = formatMoney(readAmount(payload));
       const recurrence = payload.schedule ? ` ${describeSchedule(payload.schedule)}` : "";
       return isOutgoing
         ? `You requested ${amount}${recurrence} from ${peerName}`
         : `${peerName} requested ${amount}${recurrence} from you`;
     }
     case MessageType.RECURRING_PAYMENT_CREATED: {
-      const amount = formatEur(payload.amount_eur);
+      const amount = formatMoney(readAmount(payload));
       const schedule = describeSchedule(payload.schedule);
       return isOutgoing
         ? `You set up a payment of ${amount} to ${peerName}, ${schedule}`
@@ -94,9 +95,12 @@ const formatLedgerEntry = (entry, myId, namesById, context = {}) => {
         ? `You cancelled your payment request to ${peerName}`
         : `${peerName} cancelled their payment request`;
     case MessageType.FRIENDSHIP_DEFAULT: {
-      // tally_eur is from the author's side: negative means the author owed.
-      const tally = Number(payload.tally_eur) || 0;
-      const amount = formatEur(Math.abs(tally));
+      // The tallies are from the author's side: negative means the author
+      // owed. One is named; with several the text stays neutral.
+      const tallies = readTallies(payload.tallies).filter((money) => money.amount !== 0);
+      const only = tallies.length === 1 ? tallies[0] : null;
+      const tally = only?.amount ?? 0;
+      const amount = only ? formatAmount(Math.abs(tally), only.currency) : "";
       const note = payload.note ? ` — ${payload.note}` : "";
       if (isOutgoing) {
         const action =

@@ -19,7 +19,8 @@ Everything here is pure (no window, no state), so it runs in tests as is.
 */
 
 import { MessageType } from "./peer/messages.js";
-import { normalizeCurrencyAmount } from "./models/data-model.js";
+import { formatAmount } from "./money.js";
+import { readAmount, upcastPayload } from "./record-versions.js";
 import { isAcceptedFriendshipStatus } from "./utils/friendships.js";
 
 export const Frequency = Object.freeze({
@@ -171,15 +172,16 @@ export const getActiveRecurringPayments = (ledger, myId) => {
     const key = `${entry.from_user_id}|${entry.payload.recurring_id}`;
     if (cancelled.has(key)) continue;
     const schedule = normalizeSchedule(entry.payload.schedule);
-    const amount = normalizeCurrencyAmount(entry.payload.amount_eur, NaN);
-    if (!schedule || !(amount > 0)) continue;
+    const money = readAmount(upcastPayload(entry.type, entry.payload));
+    if (!schedule || !money) continue;
 
     const friendId = isOutgoing ? entry.to_user_id : entry.from_user_id;
     const list = active.get(friendId) ?? [];
     if (list.some((item) => item.id === entry.payload.recurring_id)) continue;
     list.push({
       id: entry.payload.recurring_id,
-      amount_eur: amount,
+      amount: money.amount,
+      currency: money.currency,
       note: typeof entry.payload.note === "string" ? entry.payload.note.trim() : "",
       schedule,
       first_due_at: entry.payload.first_due_at,
@@ -211,7 +213,7 @@ export const buildRecurringReminders = (state, now = new Date()) => {
       reminders.push({
         id: `${recurring.id}_${next}`,
         at: next,
-        body: `A recurring payment of €${recurring.amount_eur.toFixed(2)} to ${name} is due. Open Tally to send it.`,
+        body: `A recurring payment of ${formatAmount(recurring.amount, recurring.currency)} to ${name} is due. Open Tally to send it.`,
       });
     });
   });

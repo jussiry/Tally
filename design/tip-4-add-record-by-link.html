@@ -32,7 +32,7 @@
 <p><em>Share a link</em> is reached from Add a friend (opening on Friend), Send and Request ("Not on Tally yet?"). The user picks Friend, Send or Request, enters a name — plus the amount and a note for a record — and gets a link to share. The client writes a signed, <strong>self-addressed</strong> ledger entry (<code>js/peer/self-entry.js</code>), which reaches the author's other devices through self-sync and never anyone else:</p>
 <pre><code>offline_claim (from = to = author) {
   claim_id, direction: "friend" | "send" | "request", commitment: SHA-256(s), secret: s,
-  amount_eur, note, recipient_name
+  amount_eur, note, recipient_name     // the amount as version 1, like every record (Ledger §10)
 }</code></pre>
 <p>The secret is kept so the link can be shared again from any of the author's devices. The page lists open links with Share, Copy and Withdraw; withdrawing writes a self-addressed <code>offline_claim_revoked</code>. A link is open until a <code>transaction_created</code> carrying its <code>claim_id</code> exists, in either direction; an invitation closes with an <code>offline_claim_revoked</code> once it is used (<code>getOpenOfflineClaims</code> in <code>js/ledger.ts</code>). Open links don't count in the tally.</p>
 <hr />

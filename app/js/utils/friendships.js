@@ -17,10 +17,16 @@ export const FriendshipStatus = Object.freeze({
   DEACTIVATED: "disabled",
 });
 
-// `pending_credit_limit_is_incoming` is true (incoming proposal), false
-// (outgoing), null, or this: the friend lowered the limit, which applied at
-// once and waits only to be acknowledged.
+// A pending trust limit's `is_incoming` (utils/trust-limits.js) is true
+// (incoming proposal), false (outgoing), or this: the friend lowered the
+// limit, which applied at once and waits only to be acknowledged.
 export const PENDING_CREDIT_LIMIT_LOWERED = "lowered";
+
+/** Whether any currency's pending trust limit waits on this user. */
+export const hasTrustLimitToAnswer = (friend) =>
+  Object.values(friend?.pending_trust_limits || {}).some(
+    (pending) => pending.is_incoming === true || pending.is_incoming === PENDING_CREDIT_LIMIT_LOWERED
+  );
 
 export const isAcceptedFriendshipStatus = (status) => {
   return status === FriendshipStatus.ACCEPTED;
@@ -43,8 +49,7 @@ export const isPeerEligibleFriendshipStatus = (status) => {
 
 export const hasActionableNotification = (connection) => {
   if (connection.friendship_status === FriendshipStatus.PENDING_INCOMING) return true;
-  if (connection.pending_credit_limit_is_incoming === true) return true;
-  if (connection.pending_credit_limit_is_incoming === PENDING_CREDIT_LIMIT_LOWERED) return true;
+  if (hasTrustLimitToAnswer(connection)) return true;
   if (connection.pending_payment_requests?.some((request) => request.is_incoming)) return true;
   if (connection.pending_name_change) return true;
   if (connection.pending_reactivation?.is_incoming) return true;

@@ -10,7 +10,7 @@ import { updateUserName } from "../../js/commands/user.js";
 import { addRelay, removeRelay, setShareMyRelays } from "../../js/commands/relays.js";
 import { addStunServer, removeStunServer } from "../../js/commands/stun.js";
 import { isAcceptedFriendshipStatus } from "../../js/utils/friendships.js";
-import { formatCurrency } from "../../js/ui/format.js";
+import { formatAmount } from "../../js/money.js";
 import { initCheckToggle } from "../components/check-toggle.js";
 import { showConfirmModal } from "../components/confirm-modal.js";
 import { isUpdateAvailable, applyUpdate } from "../../js/ui/app-update.js";
@@ -501,24 +501,24 @@ export const bindSettings = (root, data, appVersion) => {
   removeUserButton.addEventListener("click", async () => {
     const friends = Array.isArray(data?.friends) ? data.friends : [];
     const unresolvedTallies = friends.filter(
-      (friend) => isAcceptedFriendshipStatus(friend.friendship_status) && friend.debt_eur !== 0
+      (friend) => isAcceptedFriendshipStatus(friend.friendship_status) && friend.tally !== 0
     );
-    const negativeTallies = unresolvedTallies.filter((friend) => friend.debt_eur < 0);
+    const negativeTallies = unresolvedTallies.filter((friend) => friend.tally < 0);
 
     let tallyWarning = "";
     if (unresolvedTallies.length > 0) {
       const lines = unresolvedTallies.map((friend) => {
-        const amount = formatCurrency(friend.debt_eur);
-        const direction = friend.debt_eur > 0 ? `owes you ${amount}` : `you owe ${amount}`;
+        const amount = formatAmount(friend.tally);
+        const direction = friend.tally > 0 ? `owes you ${amount}` : `you owe ${amount}`;
         return `• ${friend.person_name}: ${direction}`;
       });
       tallyWarning = `\n\nUnresolved tallies:\n${lines.join("\n")}\n`;
       if (negativeTallies.length > 0) {
         const totalOwed = negativeTallies.reduce(
-          (sum, friend) => sum + Math.abs(friend.debt_eur || 0),
+          (sum, friend) => sum + Math.abs(friend.tally),
           0
         );
-        tallyWarning += `\nIf you have not transferred your user to another device, you are in practice defaulting on a tally totalling **${formatCurrency(totalOwed)}**. This can have serious consequences.\n`;
+        tallyWarning += `\nIf you have not transferred your user to another device, you are in practice defaulting on a tally totalling **${formatAmount(totalOwed)}**. This can have serious consequences.\n`;
       }
     }
 

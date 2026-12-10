@@ -16,16 +16,19 @@ import {
 } from "../utils/friendships.js";
 import { DEFAULT_STUN_SERVERS, normalizeStunList } from "../utils/stun-url.js";
 
-export const DATA_MODEL_VERSION = 4;
+export const DATA_MODEL_VERSION = 5;
 
 // ---------------------------------------------------------------------------
 // Model types — the canonical shapes the rest of the app consumes.
 // ---------------------------------------------------------------------------
 
+/** A record on a friend's page, derived from the ledger (ledger.ts getFriendBalances). */
 export interface TransactionModel {
   id: string;
   date: string;
-  amount_eur: number;
+  /** Whole smallest units of `currency`; + = the friend owes this user more. */
+  amount: number;
+  currency: string;
   note: string;
 }
 
@@ -37,15 +40,22 @@ export interface PendingNameChange {
 /** `true` = incoming proposal, `false` = outgoing, `"lowered"` = auto-applied lower limit. */
 export type PendingCreditLimitDirection = boolean | typeof PENDING_CREDIT_LIMIT_LOWERED | null;
 
+/** A trust limit waiting on one side, in whole smallest units of its currency. */
+export interface PendingTrustLimit {
+  amount: number;
+  is_incoming: Exclude<PendingCreditLimitDirection, null>;
+}
+
 export interface FriendModel {
   person_id: string;
   person_name: string;
   friendship_status: string;
-  debt_eur: number;
-  trust_credit_limit_eur: number;
-  pending_credit_limit_eur: number | null;
-  pending_credit_limit_is_incoming: PendingCreditLimitDirection;
-  recent_transactions: TransactionModel[];
+  // The tally and its records are deliberately absent: they are derived from
+  // the ledger (getFriendBalances in ledger.ts) and attached by buildView.
+  /** Per currency, in whole smallest units. A currency with no limit has none. */
+  trust_limits: Record<string, number>;
+  /** Per currency: a limit suggested by either side and not yet agreed. */
+  pending_trust_limits: Record<string, PendingTrustLimit>;
   last_viewed_transaction_ids: string[];
   last_synced_at: string;
   // Open payment requests are deliberately absent: they are derived from the
@@ -282,25 +292,40 @@ export const createTransactionModel = (input: any = {}): TransactionModel => {
   return {
     id: asTrimmedStringOrDefault(input.id),
     date: asTrimmedStringOrDefault(input.date),
-    amount_eur: asNumberOrDefault(input.amount_eur, 0),
+    amount: Number.isSafeInteger(input.amount) ? input.amount : 0,
+    currency: asTrimmedStringOrDefault(input.currency, "EUR"),
     note: asTrimmedStringOrDefault(input.note),
   };
 };
 
-export const createFriendModel = (input: any = {}): FriendModel => {
-  const transactions: TransactionModel[] = Array.isArray(input.recent_transactions)
-    ? input.recent_transactions.map((transaction: any) => createTransactionModel(transaction))
-    : [];
-  const lastViewedTransactionIds = normalizeStringList(input.last_viewed_transaction_ids);
+const isNonNegativeWhole = (value: any): value is number =>
+  Number.isSafeInteger(value) && value >= 0;
 
-  const pendingCreditLimitIsIncoming: PendingCreditLimitDirection =
-    input.pending_credit_limit_is_incoming === true
-      ? true
-      : input.pending_credit_limit_is_incoming === false
-      ? false
-      : input.pending_credit_limit_is_incoming === PENDING_CREDIT_LIMIT_LOWERED
-      ? PENDING_CREDIT_LIMIT_LOWERED
-      : null;
+const normalizeTrustLimits = (input: any): Record<string, number> => {
+  const limits: Record<string, number> = {};
+  if (!input || typeof input !== "object") return limits;
+  Object.entries(input).forEach(([currency, amount]) => {
+    if (currency && isNonNegativeWhole(amount)) limits[currency] = amount;
+  });
+  return limits;
+};
+
+const normalizePendingTrustLimits = (input: any): Record<string, PendingTrustLimit> => {
+  const pending: Record<string, PendingTrustLimit> = {};
+  if (!input || typeof input !== "object") return pending;
+  Object.entries(input).forEach(([currency, value]: [string, any]) => {
+    const direction = value?.is_incoming;
+    const isDirection =
+      direction === true || direction === false || direction === PENDING_CREDIT_LIMIT_LOWERED;
+    if (currency && isNonNegativeWhole(value?.amount) && isDirection) {
+      pending[currency] = { amount: value.amount, is_incoming: direction };
+    }
+  });
+  return pending;
+};
+
+export const createFriendModel = (input: any = {}): FriendModel => {
+  const lastViewedTransactionIds = normalizeStringList(input.last_viewed_transaction_ids);
 
   return {
     person_id: asTrimmedStringOrDefault(input.person_id),
@@ -309,14 +334,8 @@ export const createFriendModel = (input: any = {}): FriendModel => {
       input.friendship_status,
       FriendshipStatus.ACCEPTED
     ),
-    debt_eur: asNumberOrDefault(input.debt_eur, 0),
-    trust_credit_limit_eur: asNumberOrDefault(input.trust_credit_limit_eur, 0),
-    pending_credit_limit_eur:
-      Number.isFinite(input.pending_credit_limit_eur) && input.pending_credit_limit_eur >= 0
-        ? input.pending_credit_limit_eur
-        : null,
-    pending_credit_limit_is_incoming: pendingCreditLimitIsIncoming,
-    recent_transactions: transactions,
+    trust_limits: normalizeTrustLimits(input.trust_limits),
+    pending_trust_limits: normalizePendingTrustLimits(input.pending_trust_limits),
     last_viewed_transaction_ids: lastViewedTransactionIds,
     last_synced_at: asTrimmedStringOrDefault(input.last_synced_at),
     pending_name_change:

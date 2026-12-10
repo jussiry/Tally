@@ -3,11 +3,9 @@
 Runtime user data is persisted in IndexedDB. Seed person fixtures used for tests live under `tests/people/`.
 
 ## Conventions
-- `debt_eur` is from the perspective of the file owner.
-  - Positive means the other person owes the owner.
-  - Negative means the owner owes the other person.
-- `trust_credit_limit_eur` is the maximum trust limit the owner extends to that person.
-- `recent_transactions` (optional) is an array of the most recent transactions between the owner and the connected person.
+- Amounts are whole numbers of a currency's smallest unit (cents for EUR), with the currency named next to them (`js/money.ts`, TIP-11).
+- A friend's tally and records are not stored: they are derived from the ledger (`getFriendBalances` in `js/ledger.ts`), per currency, from the owner's side. Positive means the other person owes the owner.
+- `trust_limits` maps a currency to the most the owner lets that person owe them; `pending_trust_limits` holds a limit suggested by either side and not yet agreed.
 
 ## Logs
 `client/data/logs.json` can store seed log fixtures. Runtime logs are persisted in IndexedDB. Each log entry includes:

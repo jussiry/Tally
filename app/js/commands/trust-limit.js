@@ -11,7 +11,13 @@ the self-mesh sync path apply the same state transition.
 @category command
 */
 
-import { normalizeCurrencyAmount } from "../models/data-model.js";
+import { HOME_CURRENCY, toMinor } from "../money.js";
+import {
+  getPendingTrustLimit,
+  getTrustLimit,
+  setPendingTrustLimit,
+  setTrustLimit,
+} from "../utils/trust-limits.js";
 import {
   isPeerEligibleFriendshipStatus,
   FriendshipStatus,
@@ -29,10 +35,14 @@ import { getFriend } from "../friends-helpers.js";
 import { appendLedgerEntryFromMessage } from "../ledger.js";
 import { routeOutboundEntry } from "../peer/handlers.js";
 
+// Every command here works on the home currency's limit (TIP-11 Part 1);
+// `trustLimit` is a decimal amount as typed.
+const CURRENCY = HOME_CURRENCY;
+
 export const updateTrustLimit = async (friendId, trustLimit) => {
   const normalizedFriendId = asTrimmedString(friendId);
-  const normalizedTrustLimit = normalizeCurrencyAmount(trustLimit, NaN);
-  if (!normalizedFriendId || !Number.isFinite(normalizedTrustLimit) || normalizedTrustLimit < 0) {
+  const normalizedTrustLimit = toMinor(trustLimit, CURRENCY);
+  if (!normalizedFriendId || !(normalizedTrustLimit >= 0)) {
     return loadData();
   }
 
@@ -52,12 +62,12 @@ export const updateTrustLimit = async (friendId, trustLimit) => {
     return buildView(state);
   }
 
-  const existingLimit = friend.trust_credit_limit_eur || 0;
+  const existingLimit = getTrustLimit(friend, CURRENCY);
   if (normalizedTrustLimit === existingLimit) {
     return buildView(state);
   }
 
-  const msg = await queueTrustLimitSuggestion(state, normalizedFriendId, normalizedTrustLimit);
+  const msg = await queueTrustLimitSuggestion(state, normalizedFriendId, normalizedTrustLimit, CURRENCY);
   appendLedgerEntryFromMessage(state, msg);
   routeOutboundEntry(state, msg);
 
@@ -76,30 +86,28 @@ export const respondToTrustLimitSuggestion = async (friendId, accepted) => {
   }
 
   const friend = getFriend(state, normalizedFriendId);
-  if (!friend || friend.pending_credit_limit_is_incoming !== true) {
+  const pending = getPendingTrustLimit(friend, CURRENCY);
+  if (!friend || pending?.is_incoming !== true) {
     return loadData();
   }
 
-  const pendingLimit = friend.pending_credit_limit_eur;
+  const pendingLimit = pending.amount;
 
   // Apply state directly on this device first — the agreed/rejected limit must
   // be set before the response message is created so the payload is correct.
   // routeOutboundEntry applied to the same message is a no-op on this device
   // (it sees the already-applied state) but correctly rehydrates the other device.
   if (accepted) {
-    friend.trust_credit_limit_eur = pendingLimit;
+    setTrustLimit(friend, CURRENCY, pendingLimit);
   }
-  friend.pending_credit_limit_eur = null;
-  friend.pending_credit_limit_is_incoming = null;
+  setPendingTrustLimit(friend, CURRENCY, null);
 
   // On agree: echo the agreed limit so the peer applies it. On disagree: echo
   // the current (unchanged) limit so the peer reverts their pending state.
-  const responseLimit = accepted && Number.isFinite(pendingLimit) && pendingLimit >= 0
-    ? pendingLimit
-    : friend.trust_credit_limit_eur || 0;
+  const responseLimit = accepted ? pendingLimit : getTrustLimit(friend, CURRENCY);
 
   if (isPeerEligibleFriendshipStatus(friend.friendship_status)) {
-    const msg = await queueTrustLimitSuggestion(state, normalizedFriendId, responseLimit);
+    const msg = await queueTrustLimitSuggestion(state, normalizedFriendId, responseLimit, CURRENCY);
     appendLedgerEntryFromMessage(state, msg);
     routeOutboundEntry(state, msg);
   }
@@ -119,14 +127,14 @@ export const cancelTrustLimitSuggestion = async (friendId) => {
   }
 
   const friend = getFriend(state, normalizedFriendId);
-  if (!friend || friend.pending_credit_limit_is_incoming !== false) {
+  if (!friend || getPendingTrustLimit(friend, CURRENCY)?.is_incoming !== false) {
     return loadData();
   }
 
-  const currentLimit = friend.trust_credit_limit_eur || 0;
+  const currentLimit = getTrustLimit(friend, CURRENCY);
 
   if (isPeerEligibleFriendshipStatus(friend.friendship_status)) {
-    const msg = await queueTrustLimitSuggestion(state, normalizedFriendId, currentLimit);
+    const msg = await queueTrustLimitSuggestion(state, normalizedFriendId, currentLimit, CURRENCY);
     appendLedgerEntryFromMessage(state, msg);
     routeOutboundEntry(state, msg);
   }
@@ -146,12 +154,11 @@ export const dismissTrustLimitNotification = async (friendId) => {
   }
 
   const friend = getFriend(state, normalizedFriendId);
-  if (!friend || friend.pending_credit_limit_is_incoming !== PENDING_CREDIT_LIMIT_LOWERED) {
+  if (!friend || getPendingTrustLimit(friend, CURRENCY)?.is_incoming !== PENDING_CREDIT_LIMIT_LOWERED) {
     return loadData();
   }
 
-  friend.pending_credit_limit_eur = null;
-  friend.pending_credit_limit_is_incoming = null;
+  setPendingTrustLimit(friend, CURRENCY, null);
 
   return persistAndBuildView(state);
 };

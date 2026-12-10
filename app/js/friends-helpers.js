@@ -67,18 +67,12 @@ const ensureFriendInternal = (person, friendId, friendName, options = {}) => {
       person_id: normalizedFriendId,
       person_name: normalizedFriendName || normalizedFriendId,
       friendship_status: options.friendshipStatus || FriendshipStatus.ACCEPTED,
-      debt_eur: 0,
-      trust_credit_limit_eur: 0,
-      recent_transactions: [],
     });
     person.friends.push(friend);
   }
 
   friend.person_name =
     normalizedFriendName || friend.person_name || normalizedFriendId;
-  if (!Array.isArray(friend.recent_transactions)) {
-    friend.recent_transactions = [];
-  }
   if (options.friendshipStatus) {
     friend.friendship_status = options.friendshipStatus;
   }
@@ -186,8 +180,7 @@ export const removeFriendRelationshipData = (state, friendId) => {
 // view; open suggestions and notices about the friend no longer apply.
 export const disableFriend = (friend) => {
   friend.friendship_status = FriendshipStatus.DEACTIVATED;
-  friend.pending_credit_limit_eur = null;
-  friend.pending_credit_limit_is_incoming = null;
+  friend.pending_trust_limits = {};
   friend.pending_name_change = null;
 };
 

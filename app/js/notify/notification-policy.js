@@ -48,7 +48,8 @@ function here.
 @category ui
 */
 
-import { formatCurrency } from "../ui/format.js";
+import { formatAmount } from "../money.js";
+import { readAmount, readLimit, readTallies, upcastEntry } from "../record-versions.js";
 import { MessageType } from "../peer/messages.js";
 import { describeSchedule, normalizeSchedule } from "../recurring.js";
 
@@ -195,11 +196,6 @@ export const getOsNotifyChoices = (ledger, authorId) =>
 export const getOsNotifyTypes = (ledger, authorId) =>
   resolveOsNotifyTypes(getOsNotifyChoices(ledger, authorId));
 
-const normalizeAmount = (value) => {
-  const amount = Number(value);
-  return Number.isFinite(amount) && amount > 0 ? amount : null;
-};
-
 const hint = (body) => ({ title: APP_NAME, body });
 
 // Builders are keyed by message type. Each receives the outgoing peer message
@@ -210,16 +206,16 @@ const hint = (body) => ({ title: APP_NAME, body });
 // whether a suggestion raised, lowered or agreed a limit.
 const HINT_BUILDERS = {
   [MessageType.TRANSACTION_CREATED]: (message, senderName) => {
-    const amount = normalizeAmount(message.payload?.amount_eur);
-    return amount === null ? null : hint(`${senderName} sent you ${formatCurrency(amount)}`);
+    const money = readAmount(message.payload);
+    return money ? hint(`${senderName} sent you ${formatAmount(money.amount, money.currency)}`) : null;
   },
   [MessageType.PAYMENT_REQUEST]: (message, senderName) => {
-    const amount = normalizeAmount(message.payload?.amount_eur);
-    if (amount === null) return null;
+    const money = readAmount(message.payload);
+    if (!money) return null;
     const note = typeof message.payload?.note === "string" ? message.payload.note.trim() : "";
     const schedule = normalizeSchedule(message.payload?.schedule);
     const recurrence = schedule ? ` ${describeSchedule(schedule)}` : "";
-    const base = `${senderName} requested ${formatCurrency(amount)}${recurrence}`;
+    const base = `${senderName} requested ${formatAmount(money.amount, money.currency)}${recurrence}`;
     return hint(note ? `${base} — ${note}` : base);
   },
   [MessageType.FRIEND_REQUEST]: (message, senderName) =>
@@ -237,19 +233,21 @@ const HINT_BUILDERS = {
   [MessageType.FRIEND_REJECT]: (message, senderName) =>
     hint(`${senderName} rejected your friend request`),
   [MessageType.TRUST_LIMIT_SUGGESTION]: (message, senderName) => {
-    const limit = Number(message.payload?.credit_limit_eur);
-    if (!Number.isFinite(limit) || limit < 0) return null;
-    return hint(`${senderName}: trust limit ${formatCurrency(limit)}`);
+    const limit = readLimit(message.payload?.trust_limit);
+    if (!limit) return null;
+    return hint(`${senderName}: trust limit ${formatAmount(limit.amount, limit.currency)}`);
   },
   // The tally is worded from the sender's side here; the recipient's toast
   // words it from theirs.
   [MessageType.FRIENDSHIP_DEFAULT]: (message, senderName) => {
-    const tally = Number(message.payload?.tally_eur) || 0;
+    // One tally is named; with several (or none) the text stays neutral.
+    const tallies = readTallies(message.payload?.tallies).filter((money) => money.amount !== 0);
+    const only = tallies.length === 1 ? tallies[0] : null;
     return hint(
-      tally < 0
-        ? `${senderName} defaulted on ${formatCurrency(-tally)}`
-        : tally > 0
-        ? `${senderName} absolved your tally of ${formatCurrency(tally)}`
+      only && only.amount < 0
+        ? `${senderName} defaulted on ${formatAmount(-only.amount, only.currency)}`
+        : only && only.amount > 0
+        ? `${senderName} absolved your tally of ${formatAmount(only.amount, only.currency)}`
         : `${senderName} deactivated your friend connection`
     );
   },
@@ -299,7 +297,10 @@ export const buildOsNotificationHint = (message, { senderName, recipientTypes } 
   const enabled = recipientTypes ? normalizeOsNotifyTypes(recipientTypes) : getDefaultOsNotifyTypes();
   if (!enabled.includes(message.type)) return null;
   const name = (typeof senderName === "string" && senderName.trim()) || "A friend";
-  const built = builder(message, name);
+  // Builders read version 2 payloads only (record-versions.ts).
+  const readable = upcastEntry(message);
+  if (!readable) return null;
+  const built = builder(readable, name);
   if (!built) return null;
   return { ...built, tag: message.id, ...(WAITING_TYPES.has(message.type) ? { waiting: true } : {}) };
 };

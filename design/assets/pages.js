@@ -72,7 +72,7 @@ window.DESIGN_PAGES = [
   { group: "TIPs", href: "tip-10-conflict-resolution.html", title: "TIP-10 Conflict resolution", status: "proposal",
     summary: "Contradicting records are shown to both people, who settle them with a signed withdrawal." },
   { group: "TIPs", href: "tip-11-currencies.html", title: "TIP-11 Currencies", status: "proposal",
-    summary: "Any currency, including ones users define, every IOU at face value; a tally per currency." },
+    summary: "Any currency, including ones users define, every IOU at face value; a tally per currency. Part 1 (whole-unit amounts, version 2 records, tallies from the ledger) is implemented." },
   { group: "TIPs", href: "tip-12-trading.html", title: "TIP-12 Trading", status: "proposal",
     summary: "Exchange between currencies by signed offer and acceptance, by hand or by your own rules." },
   { group: "TIPs", href: "tip-13-key-scheme-upgrade.html", title: "TIP-13 Key scheme security upgrade", status: "proposal",

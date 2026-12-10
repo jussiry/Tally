@@ -17,7 +17,6 @@ untrusted entries are vetted before they enter the local log.
 import {
   createLedgerEntryModel,
   createTransactionModel,
-  normalizeCurrencyAmount,
   type AuthorshipProof,
   type LedgerEntryModel,
   type PeerMessageModel,
@@ -27,6 +26,15 @@ import {
 import { verifyTallyAuthorship } from "./peer/authorship.js";
 import { MessageType } from "./peer/messages.js";
 import { isValidSchedule, normalizeSchedule } from "./recurring.js";
+import { isKnownCurrency } from "./money.js";
+import {
+  isPresent,
+  readAmount,
+  readLimit,
+  readTallies,
+  upcastPayload,
+  type Money,
+} from "./record-versions.js";
 import { createId } from "./state-utils.js";
 import { reportError } from "./ui/error-report.js";
 
@@ -149,7 +157,9 @@ export interface OpenOfflineClaim {
   commitment: string;
   /** The secret itself, so this user can share the link again. */
   secret: string;
-  amount_eur: number;
+  /** 0 for an invitation. */
+  amount: number;
+  currency: string;
   note: string;
   recipient_name: string;
   created_at: string;
@@ -188,7 +198,8 @@ export const getOpenOfflineClaims = (
     .filter((entry) => isSelfEntry(entry, myId, MessageType.OFFLINE_CLAIM))
     .filter((entry) => !settled.has(String(entry.payload?.claim_id)))
     .map((entry) => {
-      const p = entry.payload || {};
+      const p = upcastPayload(entry.type, entry.payload) || {};
+      const money = readAmount(p);
       return {
         claim_id: String(p.claim_id),
         direction: (Object.values(ClaimDirection) as unknown[]).includes(p.direction)
@@ -196,7 +207,8 @@ export const getOpenOfflineClaims = (
           : ClaimDirection.SEND,
         commitment: String(p.commitment),
         secret: typeof p.secret === "string" ? p.secret : "",
-        amount_eur: normalizeCurrencyAmount(p.amount_eur, 0),
+        amount: money?.amount ?? 0,
+        currency: money?.currency ?? "EUR",
         note: typeof p.note === "string" ? p.note : "",
         recipient_name: typeof p.recipient_name === "string" ? p.recipient_name : "",
         created_at: entry.originated_at || entry.timestamp,
@@ -204,9 +216,8 @@ export const getOpenOfflineClaims = (
     });
 };
 
-export interface PendingLinkPayment {
+export interface PendingLinkPayment extends Money {
   claim_id: string;
-  amount_eur: number;
   note: string;
 }
 
@@ -222,17 +233,17 @@ export const getPendingLinkPayments = (
   return ledger
     .filter((entry) => isSelfEntry(entry, myId, MessageType.LINK_PAYMENT))
     .filter((entry) => entry.payload?.friend_id === friendId && !settled.has(String(entry.payload?.claim_id)))
-    .map((entry) => ({
-      claim_id: String(entry.payload.claim_id),
-      amount_eur: normalizeCurrencyAmount(entry.payload.amount_eur, 0),
-      note: typeof entry.payload.note === "string" ? entry.payload.note : "",
-    }));
+    .flatMap((entry) => {
+      const p = upcastPayload(entry.type, entry.payload);
+      const money = readAmount(p);
+      if (!p || !money) return [];
+      return [{ claim_id: String(p.claim_id), ...money, note: typeof p.note === "string" ? p.note : "" }];
+    });
 };
 
-export interface OpenPaymentRequest {
+export interface OpenPaymentRequest extends Money {
   /** The request's `request_id` — what a response or cancel refers to. */
   id: string;
-  amount_eur: number;
   note: string;
   /** `true` when the friend asked us; `false` when we asked them. */
   is_incoming: boolean;
@@ -278,18 +289,19 @@ export const getOpenPaymentRequests = (
     // inbound handler always has.
     const requestId = requestIdOf(entry) || entry.id;
     if (closed.has(`${entry.from_user_id}|${entry.to_user_id}|${requestId}`)) continue;
-    const amount = normalizeCurrencyAmount(entry.payload?.amount_eur, NaN);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
+    const payload = upcastPayload(entry.type, entry.payload);
+    const money = readAmount(payload);
+    if (!payload || !money) continue;
 
     const friendId = isIncoming ? entry.from_user_id : entry.to_user_id;
     const list = open.get(friendId) ?? [];
     list.push({
       id: requestId,
-      amount_eur: amount,
-      note: typeof entry.payload?.note === "string" ? entry.payload.note.trim() : "",
+      ...money,
+      note: typeof payload.note === "string" ? payload.note.trim() : "",
       is_incoming: isIncoming,
       created_at: entry.originated_at || entry.timestamp,
-      schedule: normalizeSchedule(entry.payload?.schedule),
+      schedule: normalizeSchedule(payload.schedule),
     });
     open.set(friendId, list);
   }
@@ -310,8 +322,8 @@ export interface FriendshipDefault {
   /** `true` when this user defaulted; `false` when the friend did. */
   is_mine: boolean;
   note: string;
-  /** The tally at default time, from the author's side (+ = friend owed the author). */
-  tally_eur: number;
+  /** The tallies at default time, from the author's side (+ = friend owed the author). */
+  tallies: Money[];
   created_at: string;
 }
 
@@ -330,10 +342,11 @@ export const getLatestFriendshipDefaults = (
     const createdAt = originOf(entry);
     const previous = latest.get(friendId);
     if (previous && previous.created_at >= createdAt) continue;
+    const payload = upcastPayload(entry.type, entry.payload) || {};
     latest.set(friendId, {
       is_mine: entry.from_user_id === myId,
-      note: typeof entry.payload?.note === "string" ? entry.payload.note.trim() : "",
-      tally_eur: normalizeCurrencyAmount(entry.payload?.tally_eur, 0),
+      note: typeof payload.note === "string" ? payload.note.trim() : "",
+      tallies: readTallies(payload.tallies),
       created_at: createdAt,
     });
   }
@@ -424,39 +437,71 @@ export const getFriendshipActivity = (
   return activity;
 };
 
-// Rebuild a friend's tally and record list from the ledger alone — for a
-// friendship whose local record was deleted and came back with a reactivation
-// suggestion. Newest record first, like the friend record keeps them.
-export const deriveTallyFromLedger = (
+export interface FriendBalance {
+  /** Per currency, in whole smallest units: + = the friend owes this user. */
+  tallies: Record<string, number>;
+  /** The records behind them, newest first, amounts signed the same way. */
+  transactions: TransactionModel[];
+}
+
+const emptyBalance = (): FriendBalance => ({ tallies: {}, transactions: [] });
+
+/**
+ * Every friend's balance, computed from the ledger alone (TIP-11 §Balances):
+ * the sum of the balance-affecting records between this user and each friend,
+ * per currency. Today those are transactions. A record counts once by its
+ * transaction id, whatever order the records arrived in or how many copies
+ * are stored. Records in a currency this app doesn't know are counted nowhere.
+ * Keyed by friend id; friends with no records are absent.
+ */
+export const getFriendBalances = (
+  ledger: LedgerEntryModel[] | null | undefined,
+  myId: string
+): Map<string, FriendBalance> => {
+  const balances = new Map<string, FriendBalance>();
+  if (!Array.isArray(ledger) || !myId) return balances;
+  const records = ledger
+    .filter((entry) => entry.type === MessageType.TRANSACTION_CREATED && counterpartOf(entry, myId))
+    // Oldest first, ties by id: of two copies of one transaction every device
+    // keeps the same one, the earliest.
+    .sort((a, b) => (originOf(a) === originOf(b) ? (a.id < b.id ? -1 : 1) : originOf(a) < originOf(b) ? -1 : 1));
+  const seen = new Set<string>();
+  for (const entry of records) {
+    const payload = upcastPayload(entry.type, entry.payload);
+    const money = readAmount(payload);
+    if (!payload || !money || !isKnownCurrency(money.currency)) continue;
+    const friendId = counterpartOf(entry, myId);
+    const id = (typeof payload.transaction_id === "string" && payload.transaction_id) || entry.id;
+    const key = `${friendId}|${id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    const isMine = entry.from_user_id === myId;
+    const signed = isMine ? -money.amount : money.amount;
+    const balance = balances.get(friendId) ?? emptyBalance();
+    balance.tallies[money.currency] = (balance.tallies[money.currency] ?? 0) + signed;
+    balance.transactions.push(
+      createTransactionModel({
+        id,
+        date: typeof payload.date === "string" && payload.date ? payload.date : originOf(entry).slice(0, 10),
+        amount: signed,
+        currency: money.currency,
+        note: (typeof payload.note === "string" && payload.note.trim()) || (isMine ? "record signed" : "IOU received"),
+      })
+    );
+    balances.set(friendId, balance);
+  }
+  balances.forEach((balance) => balance.transactions.reverse());
+  return balances;
+};
+
+/** One friend's balance (see getFriendBalances). */
+export const getFriendBalance = (
   ledger: LedgerEntryModel[] | null | undefined,
   myId: string,
   friendId: string
-): { debt_eur: number; recent_transactions: TransactionModel[] } => {
-  const transactions: TransactionModel[] = [];
-  let debt = 0;
-  const seen = new Set<string>();
-  const entries = getLedgerEntriesForPeer(ledger, myId, friendId)
-    .filter((entry) => entry.type === MessageType.TRANSACTION_CREATED)
-    .sort((a, b) => (originOf(a) < originOf(b) ? 1 : -1));
-  for (const entry of entries) {
-    const amount = normalizeCurrencyAmount(entry.payload?.amount_eur, NaN);
-    if (!Number.isFinite(amount) || amount <= 0) continue;
-    const id = (typeof entry.payload?.transaction_id === "string" && entry.payload.transaction_id) || entry.id;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const signed = entry.from_user_id === myId ? -amount : amount;
-    debt += signed;
-    transactions.push(
-      createTransactionModel({
-        id,
-        date: typeof entry.payload?.date === "string" ? entry.payload.date : originOf(entry).slice(0, 10),
-        amount_eur: signed,
-        note: typeof entry.payload?.note === "string" ? entry.payload.note : "",
-      })
-    );
-  }
-  return { debt_eur: debt, recent_transactions: transactions };
-};
+): FriendBalance =>
+  getFriendBalances(getLedgerEntriesForPeer(ledger, myId, friendId), myId).get(friendId) ?? emptyBalance();
 
 // ---------------------------------------------------------------------------
 // Deleted history
@@ -531,57 +576,56 @@ export const verifyLedgerEntryAuthorship = async (
 // A valid signature proves who wrote an entry, not that its values make sense.
 // These rules reject entries whose money values could never have come from a
 // command: a non-positive IOU or payment request, or a negative trust limit.
+// They run on the upcast (version 2) payload, so one rule covers both
+// versions; a version 1 record lacking its `*_eur` amount fails as before.
 // They are state-independent (no friend lookup), so they can run before an
 // entry is stored. Types without a money value always pass.
-const isPositiveAmount = (value: unknown): boolean =>
-  normalizeCurrencyAmount(value, NaN) > 0;
+const hasAmount = (p: Record<string, unknown>): boolean => readAmount(p) !== null;
 
-const isNonNegativeAmount = (value: unknown): boolean =>
-  normalizeCurrencyAmount(value, NaN) >= 0;
+const hasLimit = (value: unknown): boolean => readLimit(value) !== null;
 
 // Optional limits: commands sometimes omit them, and handlers then leave the
 // stored limit untouched.
-const isAbsentOrNonNegativeAmount = (value: unknown): boolean =>
-  value === undefined || value === null || isNonNegativeAmount(value);
+const isAbsentOrLimit = (value: unknown): boolean => !isPresent(value) || hasLimit(value);
 
 const VALUE_RULES: Record<string, (payload: Record<string, unknown>) => boolean> = {
-  [MessageType.TRANSACTION_CREATED]: (p) => isPositiveAmount(p.amount_eur),
+  [MessageType.TRANSACTION_CREATED]: (p) => hasAmount(p),
   // A request with a schedule asks for a recurring payment.
   [MessageType.PAYMENT_REQUEST]: (p) =>
-    isPositiveAmount(p.amount_eur) && (p.schedule === undefined || isValidSchedule(p.schedule)),
+    hasAmount(p) && (p.schedule === undefined || isValidSchedule(p.schedule)),
   [MessageType.RECURRING_PAYMENT_CREATED]: (p) =>
     typeof p.recurring_id === "string" &&
     p.recurring_id.length > 0 &&
-    isPositiveAmount(p.amount_eur) &&
+    hasAmount(p) &&
     isValidSchedule(p.schedule) &&
     typeof p.first_due_at === "string" &&
     !Number.isNaN(Date.parse(p.first_due_at)),
   [MessageType.RECURRING_PAYMENT_CANCEL]: (p) =>
     typeof p.recurring_id === "string" && p.recurring_id.length > 0,
-  [MessageType.TRUST_LIMIT_SUGGESTION]: (p) => isNonNegativeAmount(p.credit_limit_eur),
-  [MessageType.FRIEND_ACCEPT]: (p) => isAbsentOrNonNegativeAmount(p.trust_credit_limit_eur),
-  [MessageType.FRIEND_REQUEST]: (p) =>
-    isAbsentOrNonNegativeAmount(p.suggested_credit_limit_eur),
+  [MessageType.TRUST_LIMIT_SUGGESTION]: (p) => hasLimit(p.trust_limit),
+  [MessageType.FRIEND_ACCEPT]: (p) => isAbsentOrLimit(p.trust_limit),
+  [MessageType.FRIEND_REQUEST]: (p) => isAbsentOrLimit(p.suggested_trust_limit),
   [MessageType.FRIENDSHIP_DEFAULT]: (p) =>
-    Number.isFinite(normalizeCurrencyAmount(p.tally_eur, NaN)) &&
+    Array.isArray(p.tallies) &&
+    readTallies(p.tallies).length === p.tallies.length &&
     (p.note === undefined || typeof p.note === "string"),
   // The embedded history is vetted entry by entry on receipt (verifyReactivationHistory).
   [MessageType.REACTIVATION_REQUEST]: (p) =>
-    Array.isArray(p.history) && isAbsentOrNonNegativeAmount(p.trust_credit_limit_eur),
+    Array.isArray(p.history) && isAbsentOrLimit(p.trust_limit),
   // A friend invitation carries no amount; a record sent or requested does.
   [MessageType.OFFLINE_CLAIM]: (p) =>
     typeof p.claim_id === "string" &&
     p.claim_id.length > 0 &&
     typeof p.commitment === "string" &&
     /^[0-9a-f]{64}$/.test(p.commitment) &&
-    (p.direction === "friend" || isPositiveAmount(p.amount_eur)),
+    (p.direction === "friend" || hasAmount(p)),
   [MessageType.OFFLINE_CLAIM_REVOKED]: (p) => typeof p.claim_id === "string" && p.claim_id.length > 0,
   [MessageType.LINK_PAYMENT]: (p) =>
     typeof p.claim_id === "string" &&
     p.claim_id.length > 0 &&
     typeof p.friend_id === "string" &&
     p.friend_id.length > 0 &&
-    isPositiveAmount(p.amount_eur),
+    hasAmount(p),
   [MessageType.HISTORY_DELETED]: (p) => typeof p.friend_id === "string" && p.friend_id.length > 0,
   // Not a money value, but readers trust the shape: a list of type names.
   // `choices`, when present, maps type names to on/off.
@@ -599,8 +643,10 @@ export const hasValidLedgerValues = (
   entry: Pick<LedgerEntryModel, "type" | "payload"> | null | undefined
 ): boolean => {
   if (!entry) return false;
+  const payload = upcastPayload(entry.type, entry.payload);
+  if (!payload) return false;
   const rule = VALUE_RULES[entry.type];
-  return !rule || rule((entry.payload || {}) as Record<string, unknown>);
+  return !rule || rule(payload);
 };
 
 // ---------------------------------------------------------------------------

@@ -5,6 +5,7 @@ It also coordinates shared startup concerns such as icon sprite injection, versi
 @category entry
 */
 
+import { formatAmount, toMinor } from "./money.js";
 import { Route } from "./ui/routes.js";
 import {
   createUser,
@@ -317,8 +318,8 @@ const loadPage = async (route) => {
         window.location.hash = "friends";
         return;
       }
-      friendTransactionIdsToMark = Array.isArray(friend.recent_transactions)
-        ? friend.recent_transactions
+      friendTransactionIdsToMark = Array.isArray(friend.transactions)
+        ? friend.transactions
             .map((transaction) => transaction?.id)
             .filter(Boolean)
         : [];
@@ -581,8 +582,8 @@ const confirmPendingRequest = async () => {
     (friend) => friend.person_id === claim.key && isAcceptedFriendshipStatus(friend.friendship_status)
   );
   const accepted = await showConfirmModal({
-    title: `${sender} asks you to record €${claim.amount.toFixed(2)} to them`,
-    body: `${claim.note ? `“${claim.note}”\n\n` : ""}If you accept, you sign a record that you owe ${sender} €${claim.amount.toFixed(2)}${isFriend ? "" : ", and you become friends"}.`,
+    title: `${sender} asks you to record ${formatAmount(toMinor(claim.amount, "EUR"), "EUR")} to them`,
+    body: `${claim.note ? `“${claim.note}”\n\n` : ""}If you accept, you sign a record that you owe ${sender} ${formatAmount(toMinor(claim.amount, "EUR"), "EUR")}${isFriend ? "" : ", and you become friends"}.`,
     confirmLabel: "Accept",
     variant: ConfirmVariant.SUCCESS,
   });

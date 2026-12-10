@@ -5,6 +5,8 @@ It returns key form elements to the caller so submit behavior can be handled by 
 @category ui
 */
 
+import { HOME_CURRENCY, fromMinor, getCurrency } from "../../js/money.js";
+
 export const bindTrust = (root, data, friendId) => {
   const titleEl = root.querySelector('[data-bind="page-title"]');
   const limitInput = root.querySelector('[data-bind="trust-limit"]');
@@ -13,7 +15,7 @@ export const bindTrust = (root, data, friendId) => {
 
   const friend = data.friends.find((entry) => entry.person_id === friendId);
   const friendName = friend?.person_name || "Friend";
-  const trustLimit = friend?.trust_credit_limit_eur ?? 0;
+  const trustLimit = friend?.trust_limit ?? 0;
   const hasAgreement = trustLimit > 0;
 
   if (titleEl) {
@@ -21,7 +23,9 @@ export const bindTrust = (root, data, friendId) => {
   }
 
   if (limitInput) {
-    limitInput.value = trustLimit ? trustLimit.toFixed(2) : "";
+    limitInput.value = trustLimit
+      ? fromMinor(trustLimit, HOME_CURRENCY).toFixed(getCurrency(HOME_CURRENCY)?.decimals ?? 2)
+      : "";
   }
 
   if (submitLabelEl) {

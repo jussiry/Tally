@@ -63,14 +63,17 @@ const readSnapshot = async (client) => {
     const mod = await import("/dist/js/storage/indexeddb.js");
     const state = await mod.loadAppState();
     if (!state) return null;
+    // Tallies are derived from the ledger, so they come from the view; in euros here.
+    const { buildView } = await import("/dist/js/ui/view-model.js");
+    const view = state.user ? buildView(state) : { friends: [] };
     return {
-      connections: (state.user?.friends || state.user?.connections || []).map((c) => ({
+      connections: view.friends.map((c) => ({
         person_id: c.person_id,
         person_name: c.person_name,
         friendship_status: c.friendship_status,
-        debt_eur: c.debt_eur || 0,
-        trust_credit_limit_eur: c.trust_credit_limit_eur || 0,
-        recent_transactions_count: (c.recent_transactions || []).length,
+        debt_eur: c.tally / 100,
+        trust_credit_limit_eur: c.trust_limit / 100,
+        recent_transactions_count: c.transactions.length,
       })),
       contactIds: Object.keys(state.contacts || {}),
       ledgerCount: Array.isArray(state.ledger) ? state.ledger.length : 0,

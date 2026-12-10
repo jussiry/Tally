@@ -5,6 +5,7 @@ Login uses NIP-49 exclusively: the user pastes the encoded key (`ncryptsec1...`)
 @category ui
 */
 
+import { formatAmount, toMinor } from "../../js/money.js";
 import { initCheckToggle } from "../components/check-toggle.js";
 import { isValidNcryptsec } from "../../js/crypto/nip49.js";
 import { isNip07Available } from "../../js/crypto/key-provider.js";
@@ -18,7 +19,8 @@ const showClaim = (root, claim, nameInput, createButton) => {
   const claimHowEl = root.querySelector('[data-bind="welcome-claim-how"]');
   const introEl = root.querySelector('[data-section="welcome-intro"]');
   const sender = claim.senderName || "A friend";
-  const amount = claim.amount ? `€${claim.amount.toFixed(2)}` : "";
+  // Links carry a decimal amount in euros (utils/claim-link.js).
+  const amount = claim.amount ? formatAmount(toMinor(claim.amount, "EUR"), "EUR") : "";
   if (titleEl) {
     titleEl.textContent = claim.isFriend
       ? `${sender} invites you to Tally`

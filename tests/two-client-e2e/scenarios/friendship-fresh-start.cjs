@@ -81,7 +81,7 @@ module.exports = {
 
     await helpers.waitForPeerConnectionCount(alice, "1");
     await command(alice, "transaction.js", "createTransaction", [{ friendId: bobId, amount: 10, message: "" }]);
-    await waitForFriend(bob, aliceId, "friend && friend.debt_eur === 10", timeout);
+    await waitForFriend(bob, aliceId, "friend && friend.tally === 1000", timeout);
 
     // 1. Default.
     await command(alice, "friendship-default.js", "defaultOnFriendship", [bobId, ""]);
@@ -98,7 +98,7 @@ module.exports = {
       await alice.page.evaluate(async (status) => (await import("/dist/js/utils/friendships.js")).isDeactivatedFriendshipStatus(status), aliceMeanwhile.friendship_status),
       "Alice keeps the deactivated friendship"
     );
-    assert.equal(aliceMeanwhile.debt_eur, -10, "Alice keeps the old tally");
+    assert.equal(aliceMeanwhile.tally, -1000, "Alice keeps the old tally");
 
     // 3. Alice deletes too; now a friend request works normally.
     await command(alice, "friendship-default.js", "deleteDeactivatedFriendHistory", [bobId]);
@@ -111,13 +111,13 @@ module.exports = {
     // 4. A fresh start.
     const aliceFresh = await readFriend(alice, bobId);
     const bobFresh = await readFriend(bob, aliceId);
-    assert.equal(aliceFresh.debt_eur, 0);
-    assert.equal(bobFresh.debt_eur, 0);
-    assert.equal(aliceFresh.recent_transactions.length, 0, "No old records for Alice");
-    assert.equal(bobFresh.recent_transactions.length, 0, "No old records for Bob");
+    assert.equal(aliceFresh.tally, 0);
+    assert.equal(bobFresh.tally, 0);
+    assert.equal(aliceFresh.transactions.length, 0, "No old records for Alice");
+    assert.equal(bobFresh.transactions.length, 0, "No old records for Bob");
 
     await command(alice, "transaction.js", "createTransaction", [{ friendId: bobId, amount: 3, message: "" }]);
-    await waitForFriend(bob, aliceId, "friend && friend.debt_eur === 3", timeout);
+    await waitForFriend(bob, aliceId, "friend && friend.tally === 300", timeout);
 
     return { alice: aliceFresh.friendship_status, bob: bobFresh.friendship_status };
   },

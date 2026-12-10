@@ -28,7 +28,7 @@
 <p>Like payment requests, nothing is stored on the friend record. A recurring payment is active while its created entry has no cancel by the payer (<code>getActiveRecurringPayments</code>). Each payment it makes is an ordinary <code>transaction_created</code> carrying <code>recurring_id</code> and <code>due_at</code>, so it applies to the tally, notifies the friend (<em>payment received</em>) and syncs like any other record. Which due times are paid is read back off those entries.</p>
 <p>Before sending, a device checks the ledger: a due time with a payment entry is paid. Once one device pays, self-sync carries the entry to the others within seconds, so they skip it. Two devices can still race inside that window. For that case the transaction id is derived from the recurring id and the due time (<code>recurringTransactionId</code>), so both copies are the same transaction:</p>
 <ul>
-  <li>tallies dedupe on the transaction id (the friend record and <code>deriveTallyFromLedger</code>);</li>
+  <li>tallies dedupe on the transaction id (<code>getFriendBalances</code>);</li>
   <li>the friend's app ignores the second copy (the inbound handler finds the id already recorded and rolls the entry back);</li>
   <li>sync stores no second entry with a known transaction id (<code>mergeSyncedLedgerEntries</code>), so the logs show it once.</li>
 </ul>

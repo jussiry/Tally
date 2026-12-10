@@ -10,7 +10,8 @@ via self-mesh sync from another device.
 @category command
 */
 
-import { normalizeCurrencyAmount } from "../models/data-model.js";
+import { HOME_CURRENCY, limitPayload, toMinor } from "../money.js";
+import { getTrustLimit, setTrustLimit } from "../utils/trust-limits.js";
 import { normalizeRelayUrl } from "../utils/relay-url.js";
 import { MessageType } from "../peer/messages.js";
 import {
@@ -35,6 +36,10 @@ import {
 import { appendLedgerEntryFromMessage } from "../ledger.js";
 import { routeOutboundEntry } from "../peer/handlers.js";
 
+// The limit an accept echoes back: the home currency's, as version 1.
+const acceptedLimitPayload = (friend) =>
+  limitPayload(getTrustLimit(friend, HOME_CURRENCY), HOME_CURRENCY, "trust_credit_limit_eur", "trust_limit");
+
 /**
  * @param {{ friendId: string, trustLimit?: number, name?: string, relays?: string[], claimProof?: string }} options
  */
@@ -58,7 +63,9 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
     return persistAndBuildView(state);
   }
 
-  const normalizedTrustLimit = normalizeCurrencyAmount(trustLimit, NaN);
+  // A decimal amount as typed, in the home currency.
+  const normalizedTrustLimit = toMinor(trustLimit, HOME_CURRENCY);
+  const hasTrustLimit = normalizedTrustLimit >= 0;
 
   if (existingStatus === FriendshipStatus.PENDING_INCOMING) {
     // Cross-request: the peer already sent us a request; auto-accept.
@@ -66,15 +73,15 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
     // is created so the payload carries the correct agreed value.
     const friend = getFriend(state, normalizedFriendId);
     if (!friend) return loadData();
-    if (Number.isFinite(normalizedTrustLimit) && normalizedTrustLimit >= 0) {
-      friend.trust_credit_limit_eur = normalizedTrustLimit;
+    if (hasTrustLimit) {
+      setTrustLimit(friend, HOME_CURRENCY, normalizedTrustLimit);
     }
     const acceptMsg = await queuePeerMessage(state, {
       toUserId: normalizedFriendId,
       type: MessageType.FRIEND_ACCEPT,
       payload: {
         accepter_name: state.user.name,
-        trust_credit_limit_eur: friend.trust_credit_limit_eur || 0,
+        ...acceptedLimitPayload(friend),
       },
     });
     appendLedgerEntryFromMessage(state, acceptMsg);
@@ -89,10 +96,12 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
     type: MessageType.FRIEND_REQUEST,
     payload: {
       requester_name: state.user.name,
-      suggested_credit_limit_eur:
-        Number.isFinite(normalizedTrustLimit) && normalizedTrustLimit >= 0
-          ? normalizedTrustLimit
-          : 0,
+      ...limitPayload(
+        hasTrustLimit ? normalizedTrustLimit : 0,
+        HOME_CURRENCY,
+        "suggested_credit_limit_eur",
+        "suggested_trust_limit"
+      ),
       // TIP-4: the secret of a claim link, so the sender accepts at once.
       ...(claimProof ? { claim_proof: claimProof } : {}),
     },
@@ -144,7 +153,7 @@ export const acceptFriend = async (friendId) => {
     type: MessageType.FRIEND_ACCEPT,
     payload: {
       accepter_name: state.user.name,
-      trust_credit_limit_eur: friend.trust_credit_limit_eur || 0,
+      ...acceptedLimitPayload(friend),
     },
   });
   appendLedgerEntryFromMessage(state, acceptMsg);

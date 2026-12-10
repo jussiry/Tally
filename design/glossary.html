@@ -58,7 +58,8 @@
       <dd>Three related meanings, usually clear from context: (1) the app itself;
         (2) the running balance of debt between you and one friend — positive
         means they owe you (synonyms in this sense: <em>balance</em>,
-        <em>debt</em>, stored as <code>debt_eur</code>); (3) the app's main page.
+        <em>debt</em>; computed from the ledger per currency, not stored, see
+        <a href="tip-11-currencies.html">TIP-11</a>); (3) the app's main page.
         "Signing a tally" = recording a
         <a href="#transaction">transaction</a>.</dd>
 
@@ -126,9 +127,9 @@
       <dd>The maximum amount you allow a friend to owe you. Lowering takes effect
         immediately; raising requires the friend's agreement (sits pending until
         they echo it). "Credit limit" is the legacy term still used on the
-        wire (<code>credit_limit_suggestion</code>) and in the stored fields
-        (<code>trust_credit_limit_eur</code>); "trust limit" is the UI and
-        everyday term.</dd>
+        wire (<code>credit_limit_suggestion</code>, <code>credit_limit_eur</code>
+        in version 1 records); stored per currency as <code>trust_limits</code>.
+        "Trust limit" is the UI and everyday term.</dd>
 
       <dt id="available-trust" data-files="js/utils/friendships.js js/friends-helpers.js"><a class="term-self" href="#available-trust">Available trust</a></dt>
       <dd>A friend's <a href="#trust-limit">trust limit</a> plus the current

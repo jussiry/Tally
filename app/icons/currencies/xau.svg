@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Gold coin, one troy ounce (XAU), drawn for Tally (money.ts STANDARD_CURRENCIES icon) -->
+  <defs>
+    <radialGradient id="face-xau" cx="38%" cy="32%" r="75%">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset=".55" stop-color="#f2c230"/>
+      <stop offset="1" stop-color="#c98a0c"/>
+    </radialGradient>
+    <linearGradient id="rim-xau" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fff3b0"/>
+      <stop offset="1" stop-color="#8a5a00"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="34" r="29" fill="#8a5a00"/>
+  <circle cx="32" cy="31" r="29" fill="url(#rim-xau)"/>
+  <circle cx="32" cy="31" r="23" fill="url(#face-xau)" stroke="#8a5a00" stroke-opacity=".6" stroke-width="2.5"/>
+  <path d="M17 25 A16 16 0 0 1 29 15" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="5" stroke-linecap="round"/>
+</svg>

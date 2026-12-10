@@ -10,7 +10,8 @@ module is only DOM.
 import { loadState } from "../../js/app-state.js";
 import { createOfflineClaim, getClaimLink, revokeOfflineClaim } from "../../js/commands/offline-claim.js";
 import { ClaimDirection } from "../../js/ledger.js";
-import { formatCurrency, formatSigned } from "../../js/ui/format.js";
+import { formatAmount } from "../../js/money.js";
+import { setAmount } from "../../js/ui/amount.js";
 import { showConfirmModal, ConfirmVariant } from "../components/confirm-modal.js";
 
 const COPY = {
@@ -51,14 +52,15 @@ const linkFor = async (claim) => {
 const bindClaimItem = (itemEl, claim) => {
   const isRequest = claim.direction === ClaimDirection.REQUEST;
   const isInvitation = claim.direction === ClaimDirection.FRIEND;
-  const amountText = formatCurrency(claim.amount_eur);
+  const amountText = formatAmount(claim.amount, claim.currency);
   const statusEl = itemEl.querySelector('[data-bind="status"]');
   const setStatus = (text) => {
     if (statusEl) statusEl.textContent = text;
   };
   itemEl.querySelector('[data-bind="name"]').textContent = claim.recipient_name;
   const amountEl = itemEl.querySelector('[data-bind="amount"]');
-  amountEl.textContent = isInvitation ? "" : formatSigned(isRequest ? claim.amount_eur : -claim.amount_eur);
+  if (isInvitation) amountEl.textContent = "";
+  else setAmount(amountEl, isRequest ? claim.amount : -claim.amount, claim.currency, "signed");
   amountEl.className = isRequest ? "pos" : "neg";
   itemEl.querySelector('[data-bind="note"]').textContent = isInvitation
     ? "Friend invitation"
