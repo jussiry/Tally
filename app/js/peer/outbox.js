@@ -12,6 +12,7 @@ ledger — so recovering peers can verify authorship offline.
 @category network
 */
 
+import { HOME_CURRENCY, limitPayload } from "../money.js";
 import { createPeerMessageModel } from "../models/data-model.js";
 import { MessageType } from "./messages.js";
 import { signTallyMessage } from "./authorship.js";
@@ -133,16 +134,15 @@ export const hasQueuedPeerMessage = (state, { toUserId = "", type = "" } = {}) =
   });
 };
 
-export const queueTrustLimitSuggestion = async (state, friendId, trustLimit) => {
-  if (!Number.isFinite(trustLimit) || trustLimit < 0) {
+/** `trustLimit` in whole smallest units of `currency` (money.ts). */
+export const queueTrustLimitSuggestion = async (state, friendId, trustLimit, currency = HOME_CURRENCY) => {
+  if (!Number.isSafeInteger(trustLimit) || trustLimit < 0) {
     return null;
   }
 
   return queuePeerMessage(state, {
     toUserId: friendId,
     type: MessageType.TRUST_LIMIT_SUGGESTION,
-    payload: {
-      credit_limit_eur: trustLimit,
-    },
+    payload: limitPayload(trustLimit, currency, "credit_limit_eur", "trust_limit"),
   });
 };

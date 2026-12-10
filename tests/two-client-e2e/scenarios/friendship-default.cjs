@@ -86,7 +86,7 @@ module.exports = {
 
     await helpers.waitForPeerConnectionCount(alice, "1");
     await createTransaction(alice, bobId, 20);
-    await waitForFriend(bob, aliceId, "friend && friend.debt_eur === 20", timeout);
+    await waitForFriend(bob, aliceId, "friend && friend.tally === 2000", timeout);
 
     // 1. Alice defaults through the danger button, with a note.
     await helpers.navigateHash(alice, `friend/${bobId}`, `${PAGE} [data-action="friend-danger-action"]`);
@@ -179,8 +179,8 @@ module.exports = {
       timeout
     );
     const bobRestored = (await readFriend(bob, aliceId)).friend;
-    assert.equal(bobRestored.debt_eur, 20, "Tally rebuilt from Alice's history");
-    assert.equal(bobRestored.recent_transactions.length, 1);
+    assert.equal(bobRestored.tally, 2000, "Tally rebuilt from Alice's history");
+    assert.equal(bobRestored.transactions.length, 1);
     assert.equal(bobRestored.default_info.note, NOTE, "The default notice came back with the history");
 
     // 5. Bob accepts.
@@ -192,11 +192,11 @@ module.exports = {
     await waitForFriend(alice, bobId, 'friend && friend.friendship_status === S.FriendshipStatus.ACCEPTED', timeout);
     const bobTotals = (await readFriend(bob, aliceId)).totals;
     const aliceTotals = (await readFriend(alice, bobId)).totals;
-    assert.equal(bobTotals.totalTally, 20, "The €20 counts for Bob again");
-    assert.equal(aliceTotals.totalTally, -20, "The €20 counts for Alice again");
+    assert.equal(bobTotals.totalTally, 2000, "The €20 counts for Bob again");
+    assert.equal(aliceTotals.totalTally, -2000, "The €20 counts for Alice again");
 
     await createTransaction(alice, bobId, 5);
-    await waitForFriend(bob, aliceId, "friend && friend.debt_eur === 25", timeout);
+    await waitForFriend(bob, aliceId, "friend && friend.tally === 2500", timeout);
 
     return { bobTotals, aliceTotals };
   },

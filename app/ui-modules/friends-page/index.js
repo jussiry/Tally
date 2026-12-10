@@ -5,7 +5,7 @@ It also owns the add-friend button behavior and keeps accepted, pending, and rej
 @category ui
 */
 
-import { formatCurrency, formatSigned } from "../../js/ui/format.js";
+import { HOME_CURRENCY, formatAmount, fromMinor, getCurrency } from "../../js/money.js";
 import { getConnectedPeerIds, getServerPresentPeerIds } from "../../js/peer/status.js";
 import { setFriendIconStatus } from "../components/friend-icon.js";
 import {
@@ -15,10 +15,13 @@ import {
   isDeactivatedFriendshipStatus,
 } from "../../js/utils/friendships.js";
 
-const formatTallyWithLimit = (tallyValue, trustLimitValue) => {
-  const formattedDebt = formatSigned(tallyValue).replace("€", "");
-  const trustLimit = Math.round(trustLimitValue || 0);
-  return `${formattedDebt} <span class="trust-limit">/ ${trustLimit} €</span>`;
+// "+12.00 / 100 €": the tally, then the trust limit in whole units. Both in
+// whole smallest units of `currency`.
+const formatTallyWithLimit = (tallyValue, trustLimitValue, currency = HOME_CURRENCY) => {
+  const symbol = getCurrency(currency)?.symbol.trim() ?? currency;
+  const formattedDebt = formatAmount(tallyValue, currency, "signed").replace(symbol, "").trim();
+  const trustLimit = Math.round(fromMinor(trustLimitValue || 0, currency));
+  return `${formattedDebt} <span class="trust-limit">/ ${trustLimit} ${symbol}</span>`;
 };
 
 const FLOATING_BUTTON_ID = "friends-add-button-floating";
@@ -44,7 +47,7 @@ const getPendingTrustLimit = (friend) => {
     friend.friendship_status === FriendshipStatus.PENDING_INCOMING ||
     friend.friendship_status === FriendshipStatus.PENDING_OUTGOING
   ) {
-    return friend.trust_credit_limit_eur || 0;
+    return friend.trust_limit;
   }
   return 0;
 };
@@ -55,12 +58,9 @@ const getFriendRowState = (friend) => {
     isAcceptedFriendshipStatus(friend.friendship_status) ||
     isDeactivatedFriendshipStatus(friend.friendship_status)
   ) {
-    const tallyValue = friend.debt_eur || 0;
+    const tallyValue = friend.tally;
     return {
-      amountHtml: formatTallyWithLimit(
-        tallyValue,
-        friend.trust_credit_limit_eur
-      ),
+      amountHtml: formatTallyWithLimit(tallyValue, friend.trust_limit),
       amountClassName: tallyValue >= 0 ? "pos" : "neg",
     };
   }
@@ -70,7 +70,7 @@ const getFriendRowState = (friend) => {
     return {
       amountHtml:
         suggestedTrustLimit > 0
-          ? `${formatCurrency(suggestedTrustLimit)} <span class="trust-limit">suggested</span>`
+          ? `${formatAmount(suggestedTrustLimit)} <span class="trust-limit">suggested</span>`
           : "Incoming request",
       amountClassName: "amount--muted",
     };
@@ -81,7 +81,7 @@ const getFriendRowState = (friend) => {
     return {
       amountHtml:
         suggestedTrustLimit > 0
-          ? `${formatCurrency(suggestedTrustLimit)} <span class="trust-limit">suggested</span>`
+          ? `${formatAmount(suggestedTrustLimit)} <span class="trust-limit">suggested</span>`
           : "Request sent",
       amountClassName: "amount--muted",
     };
@@ -248,7 +248,7 @@ export const bindFriends = (root, data) => {
       isAcceptedFriendshipStatus(rightFriend.friendship_status)
     ) {
       const tallyDifference =
-        Math.abs(rightFriend.debt_eur || 0) - Math.abs(leftFriend.debt_eur || 0);
+        Math.abs(rightFriend.tally) - Math.abs(leftFriend.tally);
       if (tallyDifference !== 0) {
         return tallyDifference;
       }

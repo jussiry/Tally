@@ -26,6 +26,7 @@ import {
   loadAppState,
   saveAppState,
 } from "./storage/indexeddb.js";
+import { reportError } from "./ui/error-report.js";
 import { migrateAppState } from "./storage/migrations.js";
 import {
   generateNostrKeyPair,
@@ -82,6 +83,8 @@ const generateDeviceId = () => {
 // Exported for command modules and the realtime bridge — they need the same
 // cached state this module owns. Not meant for UI code; UI subscribes via
 // `subscribeToDataChanges` and reads the view object.
+const reportedMigrationNotes = new Set();
+
 export const loadState = async () => {
   if (cachedState) return cachedState;
   const persistedState = await loadAppState();
@@ -98,6 +101,13 @@ export const loadState = async () => {
   } else if (cachedState && migrationResult.migrated) {
     await saveAppState(cachedState);
   }
+  // Shown once: the migrated state is saved, so this doesn't run again. Loads
+  // that started together all migrate the same blob, so each note is kept once.
+  migrationResult.notes?.forEach((note) => {
+    if (reportedMigrationNotes.has(note)) return;
+    reportedMigrationNotes.add(note);
+    reportError("A tally changed with this update", { detail: note });
+  });
   return cachedState;
 };
 

@@ -38,7 +38,7 @@ const waitForOpenRequests = (client, friendId, labels, timeout) =>
       const { loadData } = await import("/dist/js/app-state.js");
       const friend = (await loadData())?.friends.find((f) => f.person_id === id);
       const actual = (friend?.pending_payment_requests ?? []).map(
-        (request) => `${request.is_incoming ? "in" : "out"} ${request.amount_eur}`
+        (request) => `${request.is_incoming ? "in" : "out"} ${request.amount / 100}`
       );
       return JSON.stringify(actual) === JSON.stringify(expected);
     },
@@ -62,7 +62,7 @@ const clickInBox = (client, amountText, action) =>
 const readDebt = (client, friendId) =>
   client.page.evaluate(async (id) => {
     const { loadData } = await import("/dist/js/app-state.js");
-    return (await loadData()).friends.find((f) => f.person_id === id).debt_eur;
+    return (await loadData()).friends.find((f) => f.person_id === id).tally / 100;
   }, friendId);
 
 module.exports = {

@@ -47,7 +47,7 @@ const readFriend = (client, friendId) =>
     const { loadData } = await import("/dist/js/app-state.js");
     const data = await loadData();
     const friend = data?.friends?.find((f) => f.person_id === id);
-    return friend ? { status: friend.friendship_status, debt: friend.debt_eur } : null;
+    return friend ? { status: friend.friendship_status, debt: friend.tally / 100 } : null;
   }, friendId);
 
 const waitFor = async (predicate, label, timeoutMs = 20000) => {

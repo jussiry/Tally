@@ -272,3 +272,10 @@ nav {
     border-bottom-right-radius: 40px;
   }
 }
+
+/* A currency's own icon in an amount (js/ui/amount.js), sized to the text. */
+.currency-icon {
+  height: 1.1em;
+  width: 1.1em;
+  vertical-align: -0.2em;
+}

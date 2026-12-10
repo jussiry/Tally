@@ -19,8 +19,8 @@ request is no promise, so nothing is owed until the opener signs that record.
 @category command
 */
 
+import { HOME_CURRENCY, fromMinor, moneyPayload, toMinor } from "../money.js";
 import { loadData, loadState, persistAndBuildView } from "../app-state.js";
-import { normalizeCurrencyAmount } from "../models/data-model.js";
 import { MessageType } from "../peer/messages.js";
 import { queuePeerMessage } from "../peer/outbox.js";
 import { appendSelfLedgerEntry } from "../peer/self-entry.js";
@@ -45,7 +45,8 @@ export const getClaimLink = (state, claim) =>
     secret: claim.secret,
     senderName: state.user.name,
     recipientName: claim.recipient_name,
-    amount: claim.amount_eur,
+    // Links carry a decimal amount in euros (utils/claim-link.js).
+    amount: fromMinor(claim.amount, claim.currency),
     note: claim.note,
     relays: getShareableRelays(state),
   });
@@ -53,7 +54,8 @@ export const getClaimLink = (state, claim) =>
 export const createOfflineClaim = async ({ direction, recipientName, amount, note }) => {
   const normalizedDirection = Object.values(ClaimDirection).includes(direction) ? direction : ClaimDirection.SEND;
   const isInvitation = normalizedDirection === ClaimDirection.FRIEND;
-  const normalizedAmount = isInvitation ? 0 : normalizeCurrencyAmount(amount, NaN);
+  // A decimal amount as typed, in the home currency.
+  const normalizedAmount = isInvitation ? 0 : toMinor(amount, HOME_CURRENCY);
   const name = asTrimmedString(recipientName);
   if (!name || (!isInvitation && !(normalizedAmount > 0))) return null;
 
@@ -68,11 +70,16 @@ export const createOfflineClaim = async ({ direction, recipientName, amount, not
     // Kept so the link can be shared again, from any of this user's devices.
     // Self-addressed entries never leave the user's own devices.
     secret,
-    amount_eur: normalizedAmount,
+    amount: normalizedAmount,
+    currency: HOME_CURRENCY,
     note: isInvitation ? "" : asTrimmedString(note),
     recipient_name: name,
   };
-  await appendSelfLedgerEntry(state, MessageType.OFFLINE_CLAIM, claim);
+  const { amount: _amount, currency: _currency, ...fields } = claim;
+  await appendSelfLedgerEntry(state, MessageType.OFFLINE_CLAIM, {
+    ...fields,
+    ...(isInvitation ? {} : moneyPayload(claim.amount, claim.currency)),
+  });
   await persistAndBuildView(state);
   return { claim, link: getClaimLink(state, claim) };
 };
@@ -110,7 +117,7 @@ export const claimFromLink = async (parsed) => {
   if (isDeactivatedFriendshipStatus(friend?.friendship_status)) return "unavailable";
 
   const payment = parsed.isRequest
-    ? { claim_id: parsed.claimId, amount_eur: parsed.amount, note: parsed.note }
+    ? { claim_id: parsed.claimId, amount: toMinor(parsed.amount, "EUR"), currency: "EUR", note: parsed.note }
     : null;
   if (payment && isAcceptedFriendshipStatus(friend?.friendship_status)) {
     await sendLinkRecord(state, parsed.key, payment);

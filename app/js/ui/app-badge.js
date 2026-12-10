@@ -16,7 +16,7 @@ adds to the right base and the next open of the app corrects any drift.
 @category ui
 */
 
-import { FriendshipStatus, PENDING_CREDIT_LIMIT_LOWERED } from "../utils/friendships.js";
+import { FriendshipStatus, hasTrustLimitToAnswer } from "../utils/friendships.js";
 import { MessageType } from "../peer/messages.js";
 import { getOsNotifyTypes } from "../notify/notification-policy.js";
 import { isRunningInstalled } from "./app-install.js";
@@ -28,12 +28,7 @@ const countWaiting = (friend, notified) => {
     if (notified.has(type)) count += n;
   };
   if (friend.friendship_status === FriendshipStatus.PENDING_INCOMING) add(MessageType.FRIEND_REQUEST);
-  if (
-    friend.pending_credit_limit_is_incoming === true ||
-    friend.pending_credit_limit_is_incoming === PENDING_CREDIT_LIMIT_LOWERED
-  ) {
-    add(MessageType.TRUST_LIMIT_SUGGESTION);
-  }
+  if (hasTrustLimitToAnswer(friend)) add(MessageType.TRUST_LIMIT_SUGGESTION);
   const incomingRequests = (friend.pending_payment_requests || []).filter((request) => request.is_incoming);
   add(MessageType.PAYMENT_REQUEST, incomingRequests.length);
   if (friend.pending_name_change) add(MessageType.NAME_CHANGED);

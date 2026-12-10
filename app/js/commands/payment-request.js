@@ -18,7 +18,7 @@ sent once, and accepting it sets up the recurring payment from this side
 @category command
 */
 
-import { normalizeCurrencyAmount } from "../models/data-model.js";
+import { HOME_CURRENCY, moneyPayload, toMinor } from "../money.js";
 import { MessageType } from "../peer/messages.js";
 import { isAcceptedFriendshipStatus } from "../utils/friendships.js";
 import { asTrimmedString, createId, hasUser } from "../state-utils.js";
@@ -39,8 +39,9 @@ import { queueRecurringPaymentCreated } from "./recurring-payment.js";
  */
 export const requestPayment = async ({ friendId, amount, message, schedule = null }) => {
   const normalizedFriendId = asTrimmedString(friendId);
-  const normalizedAmount = normalizeCurrencyAmount(amount, NaN);
-  if (!normalizedFriendId || !Number.isFinite(normalizedAmount) || normalizedAmount <= 0) {
+  // A decimal amount as typed, in the home currency.
+  const normalizedAmount = toMinor(amount, HOME_CURRENCY);
+  if (!normalizedFriendId || !(normalizedAmount > 0)) {
     return loadData();
   }
 
@@ -63,7 +64,7 @@ export const requestPayment = async ({ friendId, amount, message, schedule = nul
     type: MessageType.PAYMENT_REQUEST,
     payload: {
       request_id: requestId,
-      amount_eur: normalizedAmount,
+      ...moneyPayload(normalizedAmount, HOME_CURRENCY),
       note: trimmedMessage,
       ...(normalizedSchedule ? { schedule: normalizedSchedule } : {}),
     },
@@ -110,7 +111,8 @@ export const respondToPaymentRequest = async (friendId, requestId, accepted) => 
   if (accepted && request.schedule) {
     await queueRecurringPaymentCreated(state, {
       toUserId,
-      amount: request.amount_eur,
+      amount: request.amount,
+      currency: request.currency,
       note: request.note,
       schedule: request.schedule,
       requestId: request.id,
@@ -125,7 +127,8 @@ export const respondToPaymentRequest = async (friendId, requestId, accepted) => 
       type: MessageType.TRANSACTION_CREATED,
       payload: {
         transaction_id: transactionId,
-        amount_eur: request.amount_eur,
+        // Paid in the request's currency; anything but euros only as version 2.
+        ...moneyPayload(request.amount, request.currency),
         date,
         note,
         message: request.note,

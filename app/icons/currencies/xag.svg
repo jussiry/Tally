@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- Silver coin, one troy ounce (XAG), drawn for Tally (money.ts STANDARD_CURRENCIES icon) -->
+  <defs>
+    <radialGradient id="face-xag" cx="38%" cy="32%" r="75%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset=".55" stop-color="#d4d9de"/>
+      <stop offset="1" stop-color="#9aa3ab"/>
+    </radialGradient>
+    <linearGradient id="rim-xag" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#5d666e"/>
+    </linearGradient>
+  </defs>
+  <circle cx="32" cy="34" r="29" fill="#5d666e"/>
+  <circle cx="32" cy="31" r="29" fill="url(#rim-xag)"/>
+  <circle cx="32" cy="31" r="23" fill="url(#face-xag)" stroke="#5d666e" stroke-opacity=".6" stroke-width="2.5"/>
+  <path d="M17 25 A16 16 0 0 1 29 15" fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="5" stroke-linecap="round"/>
+</svg>

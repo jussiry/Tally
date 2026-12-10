@@ -12,7 +12,7 @@ sendDueRecurringPayments.
 @category command
 */
 
-import { normalizeCurrencyAmount } from "../models/data-model.js";
+import { HOME_CURRENCY, moneyPayload, toMinor } from "../money.js";
 import { MessageType } from "../peer/messages.js";
 import { isAcceptedFriendshipStatus } from "../utils/friendships.js";
 import { asTrimmedString, createId, hasUser } from "../state-utils.js";
@@ -33,15 +33,19 @@ import {
 // schedule's next time after now. Shared with accepting a recurring request.
 /**
  * @param {object} state
- * @param {{ toUserId: string, amount: number, note: string, schedule: object, requestId?: string }} options
+ * @param {{ toUserId: string, amount: number, currency?: string, note: string, schedule: object, requestId?: string }} options
+ *   `amount` in whole smallest units of `currency` (money.ts).
  */
-export const queueRecurringPaymentCreated = async (state, { toUserId, amount, note, schedule, requestId }) => {
+export const queueRecurringPaymentCreated = async (
+  state,
+  { toUserId, amount, currency = HOME_CURRENCY, note, schedule, requestId }
+) => {
   const message = await queuePeerMessage(state, {
     toUserId,
     type: MessageType.RECURRING_PAYMENT_CREATED,
     payload: {
       recurring_id: createId("rp"),
-      amount_eur: amount,
+      ...moneyPayload(amount, currency),
       note,
       schedule,
       first_due_at: occurrenceAfter(schedule, new Date()).toISOString(),
@@ -57,7 +61,8 @@ export const queueRecurringPaymentCreated = async (state, { toUserId, amount, no
  */
 export const createRecurringPayment = async ({ friendId, amount, message, schedule }) => {
   const normalizedFriendId = asTrimmedString(friendId);
-  const normalizedAmount = normalizeCurrencyAmount(amount, NaN);
+  // A decimal amount as typed, in the home currency.
+  const normalizedAmount = toMinor(amount, HOME_CURRENCY);
   const normalizedSchedule = normalizeSchedule(schedule);
   if (!normalizedFriendId || !(normalizedAmount > 0) || !normalizedSchedule) return loadData();
 
@@ -114,7 +119,7 @@ export const sendDueRecurringPayments = async (now = new Date()) => {
           type: MessageType.TRANSACTION_CREATED,
           payload: {
             transaction_id: recurringTransactionId(recurring.id, dueAt),
-            amount_eur: recurring.amount_eur,
+            ...moneyPayload(recurring.amount, recurring.currency),
             date: localDate(new Date(dueAt)),
             note: recurring.note || "recurring payment",
             message: recurring.note,
@@ -124,7 +129,7 @@ export const sendDueRecurringPayments = async (now = new Date()) => {
         });
         appendLedgerEntryFromMessage(state, txMsg);
         routeOutboundEntry(state, txMsg);
-        sent.push({ message: txMsg, friendId, friendName: getDisplayName(state, friendId), amount: recurring.amount_eur });
+        sent.push({ message: txMsg, friendId, friendName: getDisplayName(state, friendId), amount: recurring.amount, currency: recurring.currency });
       }
     }
   }

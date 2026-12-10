@@ -38,7 +38,9 @@ import {
   isAcceptedFriendshipStatus,
   isDeactivatedFriendshipStatus,
 } from "../../js/utils/friendships.js";
-import { formatCurrency, formatDate, formatSigned } from "../../js/ui/format.js";
+import { formatDate } from "../../js/ui/format.js";
+import { HOME_CURRENCY, formatAmount } from "../../js/money.js";
+import { setAmount } from "../../js/ui/amount.js";
 import { createFriendIcon, setFriendIconStatus } from "../components/friend-icon.js";
 import { initInfiniteList } from "../../js/ui/infinite-list.js";
 import { getConnectedPeerIds, getServerPresentPeerIds } from "../../js/peer/status.js";
@@ -51,21 +53,22 @@ const formatDefaultDate = (iso) => {
   return parsed.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 };
 
-// The default notice, from this user's side. tally_eur is the author's tally
-// at the time: negative when the author owed.
+// The default notice, from this user's side. The tallies are the author's at
+// the time: negative when the author owed. Part 1 names the home currency's.
 const describeDefault = (info, friendName) => {
   if (!info) return "This friend connection is deactivated.";
-  const amount = formatCurrency(info.tally_eur);
+  const tally = info.tallies.find((money) => money.currency === HOME_CURRENCY)?.amount ?? 0;
+  const amount = formatAmount(tally);
   const date = formatDefaultDate(info.created_at);
   const text = info.is_mine
-    ? info.tally_eur < 0
+    ? tally < 0
       ? `You defaulted on ${amount}`
-      : info.tally_eur > 0
+      : tally > 0
       ? `You absolved ${friendName}'s tally of ${amount}`
       : "You deactivated this friend connection"
-    : info.tally_eur < 0
+    : tally < 0
     ? `${friendName} defaulted on ${amount}`
-    : info.tally_eur > 0
+    : tally > 0
     ? `${friendName} absolved your tally of ${amount}`
     : `${friendName} deactivated this friend connection`;
   return date ? `${text} on ${date}.` : `${text}.`;
@@ -177,13 +180,13 @@ export const bindFriendDetail = (root, data, friendId) => {
 
   const friendName = friend?.person_name || "Friend";
   const friendFirstName = friendName.split(/\s+/)[0] || friendName;
-  const tally = friend?.debt_eur || 0;
+  const tally = friend?.tally ?? 0;
   const isOnline = getConnectedPeerIds().includes(friendId);
   const isRelay = !isOnline && getServerPresentPeerIds().includes(friendId);
   const isDeactivated = isDeactivatedFriendshipStatus(friendshipStatus);
   // Accepted and deactivated friendships both have records to show.
   const hasRecords = isAcceptedFriendshipStatus(friendshipStatus) || isDeactivated;
-  const tallyText = formatCurrency(tally);
+  const tallyText = formatAmount(tally);
   const friendDangerActionLabel = isDeactivated
     ? "Delete history"
     : tally > 0 ? "Absolve tally" : tally < 0 ? "Default on tally" : "Deactivate friend connection";
@@ -313,8 +316,7 @@ export const bindFriendDetail = (root, data, friendId) => {
       friendshipStatus === FriendshipStatus.PENDING_OUTGOING ? "Suggested trust limit" : "Trust limit";
   }
   if (trustAmountEl) {
-    const trustLimit = friend?.trust_credit_limit_eur ?? 0;
-    trustAmountEl.textContent = formatCurrency(trustLimit);
+    trustAmountEl.textContent = formatAmount(friend?.trust_limit ?? 0);
   }
   if (
     trustButton &&
@@ -340,7 +342,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   }
   if (tallyAmountEl) {
     if (hasRecords) {
-      tallyAmountEl.textContent = formatSigned(tally);
+      tallyAmountEl.textContent = formatAmount(tally, HOME_CURRENCY, "signed");
       tallyAmountEl.classList.toggle("pos", tally >= 0);
       tallyAmountEl.classList.toggle("neg", tally < 0);
     } else {
@@ -371,18 +373,18 @@ export const bindFriendDetail = (root, data, friendId) => {
     });
   }
 
-  const pendingLimit = friend?.pending_credit_limit_eur;
-  const isIncoming = friend?.pending_credit_limit_is_incoming;
-  const hasPendingSuggestion = Number.isFinite(pendingLimit) && pendingLimit >= 0;
+  const pendingLimit = friend?.pending_trust_limit?.amount;
+  const isIncoming = friend?.pending_trust_limit?.is_incoming;
+  const hasPendingSuggestion = Boolean(friend?.pending_trust_limit);
 
   if (suggestionEl && hasPendingSuggestion) {
     suggestionEl.hidden = false;
     if (isIncoming === PENDING_CREDIT_LIMIT_LOWERED) {
-      const amountText = `${friendFirstName} lowered trust limit to ${formatCurrency(pendingLimit)}`;
+      const amountText = `${friendFirstName} lowered trust limit to ${formatAmount(pendingLimit)}`;
       if (suggestionLabelEl) suggestionLabelEl.textContent = amountText;
       if (suggestionOkActionsEl) suggestionOkActionsEl.hidden = false;
     } else {
-      const amountText = `Suggested trust limit* of ${formatCurrency(pendingLimit)}`;
+      const amountText = `Suggested trust limit* of ${formatAmount(pendingLimit)}`;
       if (suggestionLabelEl) suggestionLabelEl.textContent = amountText;
       if (isIncoming === true && suggestionActionsEl) suggestionActionsEl.hidden = false;
       if (isIncoming === false && suggestionCancelActionsEl) suggestionCancelActionsEl.hidden = false;
@@ -448,7 +450,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     const recurrence = request.schedule ? ` ${describeSchedule(request.schedule)}` : "";
     const amountEl = document.createElement("span");
     amountEl.className = "actionable-box-amount";
-    amountEl.textContent = `€${request.amount_eur.toFixed(2)}`;
+    setAmount(amountEl, request.amount, request.currency);
     const [before, after] = request.is_incoming
       ? [`${friendFirstName} requests a record of `, recurrence]
       : ["You requested ", `${recurrence} from ${friendFirstName}`];
@@ -486,7 +488,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   const recurringTemplate = root.querySelector('[data-template="recurring-payment"]');
   const renderRecurringPayment = (recurring) => {
     const box = recurringTemplate.content.firstElementChild.cloneNode(true);
-    const amount = `€${recurring.amount_eur.toFixed(2)} ${describeSchedule(recurring.schedule)}`;
+    const amount = `${formatAmount(recurring.amount, recurring.currency)} ${describeSchedule(recurring.schedule)}`;
     const label = recurring.is_outgoing
       ? `You pay ${friendFirstName} ${amount}`
       : `${friendFirstName} pays you ${amount}`;
@@ -571,8 +573,8 @@ export const bindFriendDetail = (root, data, friendId) => {
     return;
   }
 
-  const transactions = Array.isArray(friend?.recent_transactions)
-    ? friend.recent_transactions
+  const transactions = Array.isArray(friend?.transactions)
+    ? friend.transactions
     : [];
   const lastViewedTransactionIds = new Set(
     Array.isArray(friend?.last_viewed_transaction_ids)
@@ -594,7 +596,7 @@ export const bindFriendDetail = (root, data, friendId) => {
 
     txNode.classList.toggle("tx-item--new", Boolean(isNewTransaction));
     if (dateEl) dateEl.textContent = formatDate(tx.date);
-    if (amountTxEl) amountTxEl.textContent = formatSigned(tx.amount_eur);
+    if (amountTxEl) setAmount(amountTxEl, tx.amount, tx.currency, "signed");
     if (noteEl) noteEl.textContent = tx.note;
     return txNode;
   });

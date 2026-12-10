@@ -31,7 +31,7 @@ const readFriend = (client, friendId) =>
     const { loadData } = await import("/dist/js/app-state.js");
     const data = await loadData();
     const friend = data?.friends?.find((f) => f.person_id === id);
-    return friend ? { status: friend.friendship_status, debt: friend.debt_eur } : null;
+    return friend ? { status: friend.friendship_status, debt: friend.tally / 100 } : null;
   }, friendId);
 
 const readMyId = (client) =>
@@ -90,11 +90,37 @@ const holdConfirm = async (page) => {
   await page.mouse.up();
 };
 
+// Distinct link records between the two in this client's ledger. The cases
+// reuse Alice's and Bob's keys and earlier clients stay open, so records from
+// an earlier case can sync in; the tally (derived from the ledger) counts them
+// too. Each must count exactly once.
+const readLinkRecordCount = (client, friendId) =>
+  client.page.evaluate(async (id) => {
+    const { loadState } = await import("/dist/js/app-state.js");
+    const state = await loadState();
+    const ids = state.ledger
+      .filter(
+        (e) =>
+          e.type === "transaction_created" &&
+          typeof e.payload?.claim_id === "string" &&
+          [e.from_user_id, e.to_user_id].includes(id)
+      )
+      .map((e) => e.payload.transaction_id);
+    return new Set(ids).size;
+  }, friendId);
+
 const expectRecorded = async ({ alice, opener, openerId, helpers, waitMs }) => {
   const aliceSide = await waitFor(
     async () => {
       const friend = await readFriend(alice, openerId);
-      return friend?.status === "accepted" && Math.abs(friend.debt) === AMOUNT ? friend : null;
+      const records = await readLinkRecordCount(alice, openerId);
+      const openClaims = await readOpenClaims(alice);
+      return friend?.status === "accepted" &&
+        openClaims === 0 &&
+        records > 0 &&
+        Math.abs(friend.debt) === records * AMOUNT
+        ? friend
+        : null;
     },
     `Alice to get ${opener.label}'s record`,
     waitMs

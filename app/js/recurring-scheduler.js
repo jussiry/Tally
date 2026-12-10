@@ -16,6 +16,7 @@ the same transaction ids, which the tallies dedupe.
 @category entry
 */
 
+import { formatAmount } from "./money.js";
 import { sendDueRecurringPayments } from "./commands/recurring-payment.js";
 import { showNotification } from "./ui/notifications.js";
 import { reportError } from "./ui/error-report.js";
@@ -46,10 +47,13 @@ const announce = (sent) => {
   const byFriend = new Map();
   sent.forEach((item) => byFriend.set(item.friendId, [...(byFriend.get(item.friendId) ?? []), item]));
   byFriend.forEach((items, friendId) => {
-    const total = items.reduce((sum, item) => sum + item.amount, 0);
     const what = items.length === 1 ? "a recurring payment" : `${items.length} recurring payments`;
+    // A total only within one currency; amounts in different ones never add up.
+    const currencies = new Set(items.map((item) => item.currency));
+    const total = items.reduce((sum, item) => sum + item.amount, 0);
+    const ofTotal = currencies.size === 1 ? ` of ${formatAmount(total, items[0].currency)}` : "";
     const notification = {
-      text: `Sent ${what} of €${total.toFixed(2)} to ${items[0].friendName}`,
+      text: `Sent ${what}${ofTotal} to ${items[0].friendName}`,
       hash: `friend/${friendId}`,
       friendId,
     };

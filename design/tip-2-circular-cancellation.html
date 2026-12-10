@@ -122,7 +122,7 @@
 <p>The protocol cancels exactly <code>min(all edge amounts)</code>. The smallest debt is fully cleared; the others are reduced by the same amount. No edge goes negative.</p>
 <hr />
 <h2>Ledger Integration</h2>
-<p>The <code>loop_cancellation</code> entry type is new but fits the existing append-only ledger. It is handled in <code>handlers.js</code> with a new case in <code>routeInboundEntry</code> / <code>routeOutboundEntry</code> that reduces <code>debt_eur</code> on the relevant connection by <code>cancel_amount</code>.</p>
+<p>The <code>loop_cancellation</code> entry type is new but fits the existing append-only ledger. It is handled in <code>handlers.js</code> with a new case in <code>routeInboundEntry</code> / <code>routeOutboundEntry</code> and counts in the balance function (<code>getFriendBalances</code>, TIP-11) as a reduction of the tally by <code>cancel_amount</code>.</p>
 <p>The <code>loop_search</code>, <code>loop_found</code>, and Phase 2 negotiation messages are <strong>not</strong> ledger entries. They are handled as transport-layer messages (similar to <code>sync_hello</code>) and hold no persistent state beyond the Phase 1 <code>search_id</code> cache.</p>
 <hr />
 <h2>Open Questions</h2>

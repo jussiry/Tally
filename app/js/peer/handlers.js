@@ -16,11 +16,7 @@ log entry, keeping the two in sync without duplication.
 @category network
 */
 
-import {
-  createPeerMessageModel,
-  createTransactionModel,
-  normalizeCurrencyAmount,
-} from "../models/data-model.js";
+import { createPeerMessageModel } from "../models/data-model.js";
 import {
   cancelPendingFriendRequest,
   ensureContact,
@@ -31,14 +27,20 @@ import {
   getFriend,
   removeFriendRelationshipData,
 } from "../friends-helpers.js";
-import { formatCurrency } from "../ui/format.js";
+import { HOME_CURRENCY, formatAmount, moneyPayload } from "../money.js";
+import {
+  getPendingTrustLimit,
+  getTrustLimit,
+  setPendingTrustLimit,
+  setTrustLimit,
+} from "../utils/trust-limits.js";
 import { queuePeerMessage } from "./outbox.js";
 import { shareOsNotifyTypesWith } from "../notify/notification-prefs.js";
 import { MessageType } from "./messages.js";
 import { describeSchedule, normalizeSchedule } from "../recurring.js";
 import {
   appendLedgerEntryFromMessage,
-  deriveTallyFromLedger,
+  getFriendBalance,
   getFriendshipActivity,
   getOpenOfflineClaims,
   getPendingLinkPayments,
@@ -46,7 +48,8 @@ import {
   mergeVerifiedEntries,
   verifyReactivationHistory,
 } from "../ledger.js";
-import { asTrimmedString, createId } from "../state-utils.js";
+import { readAmount, readLimit, upcastEntry } from "../record-versions.js";
+import { asTrimmedString } from "../state-utils.js";
 import { sha256HexOfString } from "../crypto/secp256k1.js";
 import { appendSelfLedgerEntry } from "./self-entry.js";
 import { reportError } from "../ui/error-report.js";
@@ -58,14 +61,14 @@ import {
   isPeerEligibleFriendshipStatus,
 } from "../utils/friendships.js";
 
-const getIncomingTrustLimitFromPayload = (payload) => {
-  const suggestedTrustLimit = normalizeCurrencyAmount(
-    payload?.suggested_credit_limit_eur,
-    NaN
-  );
-  return Number.isFinite(suggestedTrustLimit) && suggestedTrustLimit >= 0
-    ? suggestedTrustLimit
-    : null;
+// Handlers only ever see version 2 payloads (TIP-11): the routers below
+// upcast each entry first, so amounts are whole smallest units with a
+// currency (record-versions.ts readAmount / readLimit).
+
+// Apply a trust limit carried by a record ({ amount, currency }), if any.
+const applyAgreedLimit = (friend, value) => {
+  const limit = readLimit(value);
+  if (limit) setTrustLimit(friend, limit.currency, limit.amount);
 };
 
 const serializePeerMessageData = (message) => {
@@ -105,13 +108,13 @@ const findClaimForProof = async (state, proof) => {
 };
 
 /** Sends the record behind a link to an accepted friend. Returns the message, or null. */
-export const sendLinkRecord = async (state, friendId, { claim_id, amount_eur, note }) => {
+export const sendLinkRecord = async (state, friendId, { claim_id, amount, currency, note }) => {
   const txMsg = await queuePeerMessage(state, {
     toUserId: friendId,
     type: MessageType.TRANSACTION_CREATED,
     payload: {
       transaction_id: `tx_${claim_id}`,
-      amount_eur,
+      ...moneyPayload(amount, currency),
       date: new Date().toISOString().slice(0, 10),
       note: note || "record signed",
       message: note,
@@ -151,7 +154,7 @@ const finaliseOfflineClaim = async (state, entry, claim, requesterName) => {
     await appendSelfLedgerEntry(state, MessageType.OFFLINE_CLAIM_REVOKED, { claim_id: claim.claim_id });
     return friendNotification(`${requesterName} accepted your invitation`, claimantId);
   }
-  const amountText = `€${claim.amount_eur.toFixed(2)}`;
+  const amountText = formatAmount(claim.amount, claim.currency);
   if (claim.direction === ClaimDirection.REQUEST) {
     return friendNotification(`${requesterName} accepted your ${amountText} request`, claimantId);
   }
@@ -183,22 +186,6 @@ export const sendDueLinkPayments = async (state) => {
     sent += await sendPendingLinkPayments(state, friend.person_id);
   }
   return sent;
-};
-
-// The opener of a request link signs its record before the author has
-// accepted, so applying it to their own tally had to wait. Done now that the
-// friendship is accepted; routeOutboundEntry skips a record already applied.
-const applyOwnLinkRecords = (state, friendId) => {
-  state.ledger
-    .filter(
-      (entry) =>
-        entry.type === MessageType.TRANSACTION_CREATED &&
-        entry.from_user_id === state.user.id &&
-        entry.to_user_id === friendId &&
-        typeof entry.payload?.claim_id === "string"
-    )
-    .reverse()
-    .forEach((entry) => routeOutboundEntry(state, entry));
 };
 
 const applyInboundFriendRequest = async (state, entry) => {
@@ -251,10 +238,7 @@ const applyInboundFriendRequest = async (state, entry) => {
   }
 
   ensureContactBackLink(state, entry.from_user_id, requesterName);
-  const suggestedTrustLimit = getIncomingTrustLimitFromPayload(entry.payload);
-  if (suggestedTrustLimit !== null) {
-    friend.trust_credit_limit_eur = suggestedTrustLimit;
-  }
+  applyAgreedLimit(friend, entry.payload?.suggested_trust_limit);
 
   friend.friendship_status = FriendshipStatus.PENDING_INCOMING;
   friend.person_name = requesterName;
@@ -292,15 +276,11 @@ const applyInboundFriendAccept = async (state, entry) => {
   ensureContact(state, entry.from_user_id, accepterName);
 
   // Restore the trust limit the accepter agreed to. This is the value the
-  // peer echoes back from the suggested_credit_limit_eur in our friend_request,
-  // so replaying a friend_accept during sync recovery fully reconstitutes the
+  // peer echoes back from the suggested limit in our friend_request, so
+  // replaying a friend_accept during sync recovery fully reconstitutes the
   // established trust limit without any extra negotiation round-trips.
-  const agreedLimit = normalizeCurrencyAmount(entry.payload?.trust_credit_limit_eur, NaN);
-  if (Number.isFinite(agreedLimit) && agreedLimit >= 0) {
-    friend.trust_credit_limit_eur = agreedLimit;
-  }
+  applyAgreedLimit(friend, entry.payload?.trust_limit);
 
-  applyOwnLinkRecords(state, entry.from_user_id);
   await sendPendingLinkPayments(state, entry.from_user_id);
   if (wasAccepted) {
     return null;
@@ -323,10 +303,9 @@ const applyInboundFriendReject = async (state, entry) => {
 };
 
 const applyInboundTrustLimitSuggestion = (state, entry) => {
-  const trustLimit = normalizeCurrencyAmount(entry.payload?.credit_limit_eur, NaN);
-  if (!Number.isFinite(trustLimit) || trustLimit < 0) {
-    return null;
-  }
+  const suggested = readLimit(entry.payload?.trust_limit);
+  if (!suggested) return null;
+  const { amount: trustLimit, currency } = suggested;
 
   const displayName = getDisplayName(state, entry.from_user_id);
   const friend = getFriend(state, entry.from_user_id);
@@ -337,27 +316,24 @@ const applyInboundTrustLimitSuggestion = (state, entry) => {
     return null;
   }
 
-  const existingLimit = friend.trust_credit_limit_eur || 0;
-  const pendingOutgoing = friend.pending_credit_limit_is_incoming === false
-    ? friend.pending_credit_limit_eur
-    : null;
-  const wasIncoming = friend.pending_credit_limit_is_incoming === true;
+  const existingLimit = getTrustLimit(friend, currency);
+  const pending = getPendingTrustLimit(friend, currency);
+  const pendingOutgoing = pending?.is_incoming === false ? pending.amount : null;
+  const wasIncoming = pending?.is_incoming === true;
 
-  if (Number.isFinite(pendingOutgoing) && trustLimit === pendingOutgoing) {
+  if (pendingOutgoing !== null && trustLimit === pendingOutgoing) {
     // Peer accepted our suggestion — apply it locally now
-    friend.trust_credit_limit_eur = trustLimit;
-    friend.pending_credit_limit_eur = null;
-    friend.pending_credit_limit_is_incoming = null;
+    setTrustLimit(friend, currency, trustLimit);
+    setPendingTrustLimit(friend, currency, null);
     return friendNotification(
-      `${displayName} agreed on trust limit of ${formatCurrency(trustLimit)}`,
+      `${displayName} agreed on trust limit of ${formatAmount(trustLimit, currency)}`,
       entry.from_user_id,
     );
   }
 
-  if (trustLimit === existingLimit && friend.pending_credit_limit_eur !== null) {
+  if (trustLimit === existingLimit && pending) {
     // Peer cancelled or declined — clear pending
-    friend.pending_credit_limit_eur = null;
-    friend.pending_credit_limit_is_incoming = null;
+    setPendingTrustLimit(friend, currency, null);
     if (wasIncoming) {
       return friendNotification(`${displayName} cancelled trust limit suggestion`, entry.from_user_id);
     }
@@ -366,11 +342,10 @@ const applyInboundTrustLimitSuggestion = (state, entry) => {
 
   if (trustLimit < existingLimit) {
     // Lower: apply automatically, show notification
-    friend.trust_credit_limit_eur = trustLimit;
-    friend.pending_credit_limit_eur = trustLimit;
-    friend.pending_credit_limit_is_incoming = PENDING_CREDIT_LIMIT_LOWERED;
+    setTrustLimit(friend, currency, trustLimit);
+    setPendingTrustLimit(friend, currency, trustLimit, PENDING_CREDIT_LIMIT_LOWERED);
     return friendNotification(
-      `${displayName} lowered trust limit to ${formatCurrency(trustLimit)}`,
+      `${displayName} lowered trust limit to ${formatAmount(trustLimit, currency)}`,
       entry.from_user_id,
     );
   }
@@ -381,10 +356,9 @@ const applyInboundTrustLimitSuggestion = (state, entry) => {
   }
 
   // Higher than current: let user decide
-  friend.pending_credit_limit_eur = trustLimit;
-  friend.pending_credit_limit_is_incoming = true;
+  setPendingTrustLimit(friend, currency, trustLimit, true);
   return friendNotification(
-    `${displayName} suggested trust limit of ${formatCurrency(trustLimit)}`,
+    `${displayName} suggested trust limit of ${formatAmount(trustLimit, currency)}`,
     entry.from_user_id,
   );
 };
@@ -431,14 +405,14 @@ const isFromAcceptedFriend = (state, entry) => {
 };
 
 const applyInboundPaymentRequest = (state, entry) => {
-  const amount = normalizeCurrencyAmount(entry.payload?.amount_eur, NaN);
-  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const money = readAmount(entry.payload);
+  if (!money) return null;
   if (!isFromAcceptedFriend(state, entry)) return null;
 
   const schedule = normalizeSchedule(entry.payload?.schedule);
   const recurrence = schedule ? ` ${describeSchedule(schedule)}` : "";
   return friendNotification(
-    `${getDisplayName(state, entry.from_user_id)} requested €${amount.toFixed(2)}${recurrence}`,
+    `${getDisplayName(state, entry.from_user_id)} requested ${formatAmount(money.amount, money.currency)}${recurrence}`,
     entry.from_user_id,
   );
 };
@@ -446,13 +420,13 @@ const applyInboundPaymentRequest = (state, entry) => {
 // Recurring payments, like payment requests, are read off the ledger
 // (getActiveRecurringPayments in js/recurring.js); these only vet and word.
 const applyInboundRecurringPaymentCreated = (state, entry) => {
-  const amount = normalizeCurrencyAmount(entry.payload?.amount_eur, NaN);
+  const money = readAmount(entry.payload);
   const schedule = normalizeSchedule(entry.payload?.schedule);
-  if (!(amount > 0) || !schedule) return null;
+  if (!money || !schedule) return null;
   if (!isFromAcceptedFriend(state, entry)) return null;
 
   return friendNotification(
-    `${getDisplayName(state, entry.from_user_id)} set up a payment of €${amount.toFixed(2)} to you, ${describeSchedule(schedule)}`,
+    `${getDisplayName(state, entry.from_user_id)} set up a payment of ${formatAmount(money.amount, money.currency)} to you, ${describeSchedule(schedule)}`,
     entry.from_user_id,
   );
 };
@@ -494,9 +468,30 @@ const applyInboundPaymentRequestResponse = (state, entry) => {
   );
 };
 
+const transactionIdOf = (entry) =>
+  asTrimmedString(entry.payload?.transaction_id) || asTrimmedString(entry.id);
+
+// Whether the ledger already holds this transaction between the two, other
+// than `entry` itself (two devices of a payer can send the same due recurring
+// payment under different message ids).
+const hasOtherCopy = (state, entry) => {
+  const txId = transactionIdOf(entry);
+  return state.ledger.some(
+    (other) =>
+      other !== entry &&
+      other.id !== entry.id &&
+      other.type === MessageType.TRANSACTION_CREATED &&
+      other.from_user_id === entry.from_user_id &&
+      other.to_user_id === entry.to_user_id &&
+      transactionIdOf(other) === txId
+  );
+};
+
+// The tally is derived from the ledger (getFriendBalances), so a record
+// changes no friend state; this only vets it and words the notification.
 const applyInboundTransactionCreated = (state, entry) => {
-  const amount = normalizeCurrencyAmount(entry.payload?.amount_eur, NaN);
-  if (!Number.isFinite(amount) || amount <= 0) {
+  const money = readAmount(entry.payload);
+  if (!money) {
     return null;
   }
 
@@ -506,35 +501,17 @@ const applyInboundTransactionCreated = (state, entry) => {
     return null;
   }
 
-  const transactionId =
-    asTrimmedString(entry.payload?.transaction_id) || asTrimmedString(entry.id) || createId("tx");
-
-  // Idempotent: if we already recorded this transaction (e.g. the entry is
-  // being replayed during recovery), don't double-count.
-  if (
-    Array.isArray(friend.recent_transactions) &&
-    friend.recent_transactions.some((tx) => tx.id === transactionId)
-  ) {
+  // Idempotent: a copy already recorded (e.g. replayed during recovery) is
+  // ignored, so the ledger keeps one.
+  if (hasOtherCopy(state, entry)) {
     return null;
   }
 
-  const date =
-    asTrimmedString(entry.payload?.date) || new Date().toISOString().slice(0, 10);
-  const note =
-    asTrimmedString(entry.payload?.note) || "IOU received";
-
   friend.person_name = displayName;
-  friend.debt_eur = (friend.debt_eur || 0) + amount;
-  friend.recent_transactions.unshift(
-    createTransactionModel({
-      id: transactionId,
-      date,
-      amount_eur: amount,
-      note,
-    })
+  return friendNotification(
+    `${displayName} sent ${formatAmount(money.amount, money.currency)} to you`,
+    entry.from_user_id,
   );
-
-  return friendNotification(`${displayName} sent €${amount.toFixed(2)} to you`, entry.from_user_id);
 };
 
 // Defaulting disables the friendship on both sides; the tally text is worded
@@ -552,12 +529,12 @@ const applyInboundFriendshipDefault = (state, entry) => {
   disableFriend(friend);
 
   const displayName = getDisplayName(state, entry.from_user_id);
-  const tally = friend.debt_eur || 0;
+  const tally = getFriendBalance(state.ledger, state.user.id, entry.from_user_id).tallies[HOME_CURRENCY] ?? 0;
   const text =
     tally > 0
-      ? `${displayName} defaulted on ${formatCurrency(tally)}`
+      ? `${displayName} defaulted on ${formatAmount(tally)}`
       : tally < 0
-      ? `${displayName} absolved your tally of ${formatCurrency(-tally)}`
+      ? `${displayName} absolved your tally of ${formatAmount(-tally)}`
       : `${displayName} deactivated your friend connection`;
   return friendNotification(text, entry.from_user_id);
 };
@@ -565,7 +542,8 @@ const applyInboundFriendshipDefault = (state, entry) => {
 // A reactivation suggestion carries the requester's copy of the shared
 // history. Every entry is verified (ledger.ts verifyReactivationHistory) and
 // merged, so a user who deleted the history gets it back — first as a
-// deactivated friend with the rebuilt tally, active again only once they accept.
+// deactivated friend, active again only once they accept. The tally follows
+// from the merged records.
 const applyInboundReactivationRequest = async (state, entry) => {
   const requesterId = entry.from_user_id;
   if (!asTrimmedString(entry.payload?.request_id)) return null;
@@ -578,7 +556,6 @@ const applyInboundReactivationRequest = async (state, entry) => {
     return null;
   }
 
-  const isRestored = !friend;
   if (!friend) {
     const requesterName = asTrimmedString(entry.payload?.requester_name) || requesterId;
     friend = ensureFriend(state, requesterId, requesterName, {
@@ -586,23 +563,10 @@ const applyInboundReactivationRequest = async (state, entry) => {
     });
     if (!friend) return null;
     ensureContactBackLink(state, requesterId, requesterName);
-    const limit = normalizeCurrencyAmount(entry.payload?.trust_credit_limit_eur, NaN);
-    if (Number.isFinite(limit) && limit >= 0) friend.trust_credit_limit_eur = limit;
+    applyAgreedLimit(friend, entry.payload?.trust_limit);
   }
 
-  const added = mergeVerifiedEntries(state, history);
-  // Rebuild the tally when the history was gone, or when it brought records
-  // this side never applied (e.g. one sent while the default was in flight).
-  const addedRecords = added > 0 && history.some(
-    (record) =>
-      record.type === MessageType.TRANSACTION_CREATED &&
-      !friend.recent_transactions.some(
-        (tx) => tx.id === (asTrimmedString(record.payload?.transaction_id) || record.id)
-      )
-  );
-  if (isRestored || addedRecords) {
-    Object.assign(friend, deriveTallyFromLedger(state.ledger, state.user.id, requesterId));
-  }
+  mergeVerifiedEntries(state, history);
 
   return friendNotification(
     `${getDisplayName(state, requesterId)} suggests reactivating your friendship`,
@@ -653,7 +617,12 @@ const createInboundProcessingResult = (view, acknowledgeResult = null) => {
  * Returns a notification `{ text, hash, friendId }` on success or `null`
  * if the entry was inapplicable (e.g. already-accepted friend_request).
  */
-export const routeInboundEntry = async (state, entry) => {
+export const routeInboundEntry = async (state, storedEntry) => {
+  const entry = upcastEntry(storedEntry);
+  if (!entry) {
+    warnIllegalPeerEntry(storedEntry);
+    return null;
+  }
   switch (entry.type) {
     case MessageType.FRIEND_REQUEST:
       return await applyInboundFriendRequest(state, entry);
@@ -737,12 +706,7 @@ const applyOutboundFriendAccept = (state, entry) => {
     changed = true;
   }
   // Restore the trust limit that was agreed to (echoed back in the accept payload).
-  if (friend) {
-    const limit = normalizeCurrencyAmount(entry.payload?.trust_credit_limit_eur, NaN);
-    if (Number.isFinite(limit) && limit >= 0) {
-      friend.trust_credit_limit_eur = limit;
-    }
-  }
+  if (friend) applyAgreedLimit(friend, entry.payload?.trust_limit);
   return changed;
 };
 
@@ -754,72 +718,37 @@ const applyOutboundFriendReject = (state, entry) => {
   return true;
 };
 
-const applyOutboundTransactionCreated = (state, entry) => {
-  const toId = asTrimmedString(entry.to_user_id);
-  if (!toId) return false;
-  const friend = getFriend(state, toId);
-  if (!friend || !isAcceptedFriendshipStatus(friend.friendship_status)) return false;
-
-  // Idempotent: skip if this transaction is already recorded.
-  const txId = asTrimmedString(entry.payload?.transaction_id) || asTrimmedString(entry.id);
-  if (
-    txId &&
-    Array.isArray(friend.recent_transactions) &&
-    friend.recent_transactions.some((tx) => tx.id === txId)
-  ) {
-    return false;
-  }
-
-  const amount = normalizeCurrencyAmount(entry.payload?.amount_eur, NaN);
-  if (!Number.isFinite(amount) || amount <= 0) return false;
-
-  const date = asTrimmedString(entry.payload?.date) || new Date().toISOString().slice(0, 10);
-  const note = asTrimmedString(entry.payload?.note) || "record signed";
-
-  if (!Array.isArray(friend.recent_transactions)) friend.recent_transactions = [];
-  friend.debt_eur = (friend.debt_eur || 0) - amount;
-  friend.recent_transactions.unshift(
-    createTransactionModel({ id: txId || createId("tx"), date, amount_eur: -amount, note })
-  );
-  return true;
-};
-
 const applyOutboundCreditLimitSuggestion = (state, entry) => {
   const toId = asTrimmedString(entry.to_user_id);
   if (!toId) return false;
   const friend = getFriend(state, toId);
   if (!friend || !isPeerEligibleFriendshipStatus(friend.friendship_status)) return false;
 
-  const suggestedLimit = normalizeCurrencyAmount(entry.payload?.credit_limit_eur, NaN);
-  if (!Number.isFinite(suggestedLimit) || suggestedLimit < 0) return false;
+  const suggested = readLimit(entry.payload?.trust_limit);
+  if (!suggested) return false;
+  const { amount: suggestedLimit, currency } = suggested;
 
-  const existingLimit = friend.trust_credit_limit_eur || 0;
+  const existingLimit = getTrustLimit(friend, currency);
+  const pending = getPendingTrustLimit(friend, currency);
 
   // Acceptance echo: the outbound value matches a currently-incoming pending
   // suggestion, meaning we accepted the peer's proposal on another device.
-  if (
-    friend.pending_credit_limit_is_incoming === true &&
-    friend.pending_credit_limit_eur === suggestedLimit
-  ) {
-    friend.trust_credit_limit_eur = suggestedLimit;
-    friend.pending_credit_limit_eur = null;
-    friend.pending_credit_limit_is_incoming = null;
+  if (pending?.is_incoming === true && pending.amount === suggestedLimit) {
+    setTrustLimit(friend, currency, suggestedLimit);
+    setPendingTrustLimit(friend, currency, null);
     return true;
   }
 
   if (existingLimit > 0 && suggestedLimit < existingLimit) {
     // Lowering: apply immediately; peer auto-applies on receive.
-    friend.trust_credit_limit_eur = suggestedLimit;
-    friend.pending_credit_limit_eur = null;
-    friend.pending_credit_limit_is_incoming = null;
+    setTrustLimit(friend, currency, suggestedLimit);
+    setPendingTrustLimit(friend, currency, null);
   } else if (suggestedLimit === existingLimit) {
     // Sending back current value = cancel or rejection echo; clear pending.
-    friend.pending_credit_limit_eur = null;
-    friend.pending_credit_limit_is_incoming = null;
+    setPendingTrustLimit(friend, currency, null);
   } else {
     // New or higher limit: wait for peer to agree.
-    friend.pending_credit_limit_eur = suggestedLimit;
-    friend.pending_credit_limit_is_incoming = false;
+    setPendingTrustLimit(friend, currency, suggestedLimit, false);
   }
   return true;
 };
@@ -846,8 +775,10 @@ const applyOutboundReactivationResponse = (state, entry) => {
  * created by a local command or arrived via self-mesh sync from another
  * device. Returns true if state was mutated.
  */
-export const routeOutboundEntry = (state, entry) => {
-  if (!entry || !state.user?.id) return false;
+export const routeOutboundEntry = (state, storedEntry) => {
+  if (!storedEntry || !state.user?.id) return false;
+  const entry = upcastEntry(storedEntry);
+  if (!entry) return false;
   if (entry.from_user_id !== state.user.id) return false;
   const toId = asTrimmedString(entry.to_user_id);
   if (!toId || toId === state.user.id) return false;
@@ -859,11 +790,9 @@ export const routeOutboundEntry = (state, entry) => {
       return applyOutboundFriendAccept(state, entry);
     case MessageType.FRIEND_REJECT:
       return applyOutboundFriendReject(state, entry);
-    case MessageType.TRANSACTION_CREATED:
-      return applyOutboundTransactionCreated(state, entry);
-    // Payment requests, recurring payments, and their responses and cancels
-    // need no case: their state is derived from the ledger, so there is
-    // nothing to mutate.
+    // Transactions, payment requests, recurring payments, and their responses
+    // and cancels need no case: their state is derived from the ledger, so
+    // there is nothing to mutate.
     case MessageType.TRUST_LIMIT_SUGGESTION:
       return applyOutboundCreditLimitSuggestion(state, entry);
     case MessageType.FRIENDSHIP_DEFAULT:

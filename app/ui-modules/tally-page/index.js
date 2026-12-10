@@ -5,7 +5,7 @@ It keeps all tally-page specific rendering logic local to this module so the app
 @category ui
 */
 
-import { formatCurrency, formatNet, formatSigned } from "../../js/ui/format.js";
+import { formatAmount } from "../../js/money.js";
 import { isAcceptedFriendshipStatus } from "../../js/utils/friendships.js";
 
 const closePanel = (button, panel) => {
@@ -86,14 +86,14 @@ const renderInlineList = (root, list, templateSelector, options = {}) => {
     if (amountEl) {
       const amountValue = options.formatAmount
         ? options.formatAmount(entry)
-        : formatSigned(entry.debt_eur);
+        : formatAmount(entry.tally, undefined, "signed");
       if (options.amountAsHtml) {
         amountEl.innerHTML = amountValue;
       } else {
         amountEl.textContent = amountValue;
       }
       if (!options.skipSignClass) {
-        amountEl.classList.add(entry.debt_eur >= 0 ? "pos" : "neg");
+        amountEl.classList.add(entry.tally >= 0 ? "pos" : "neg");
       }
     }
 
@@ -102,24 +102,26 @@ const renderInlineList = (root, list, templateSelector, options = {}) => {
 };
 
 export const bindTally = (root, data) => {
-  root.querySelector('[data-bind="total-tally"]').textContent = formatNet(
-    data.totals.totalTally
+  // Totals are in the home currency (view-model.js).
+  const currency = data.totals.currency;
+  root.querySelector('[data-bind="total-tally"]').textContent = formatAmount(
+    data.totals.totalTally, currency, "net"
   );
-  root.querySelector('[data-bind="friends-owe-total"]').textContent = formatSigned(
-    data.totals.friendsOweTotal
+  root.querySelector('[data-bind="friends-owe-total"]').textContent = formatAmount(
+    data.totals.friendsOweTotal, currency, "signed"
   );
-  root.querySelector('[data-bind="you-owe-total"]').textContent = formatSigned(
-    -data.totals.youOweTotal
+  root.querySelector('[data-bind="you-owe-total"]').textContent = formatAmount(
+    -data.totals.youOweTotal, currency, "signed"
   );
   const trustAgreementsTotalEl = root.querySelector(
     '[data-bind="trust-agreements-total"]'
   );
   if (trustAgreementsTotalEl) {
     const total = data.totals.trustAgreements || 0;
-    trustAgreementsTotalEl.textContent = formatCurrency(total);
+    trustAgreementsTotalEl.textContent = formatAmount(total, currency);
   }
-  root.querySelector('[data-bind="available-trust"]').textContent = formatCurrency(
-    data.totals.availableTrust
+  root.querySelector('[data-bind="available-trust"]').textContent = formatAmount(
+    data.totals.availableTrust, currency
   );
 
   const acceptedFriends = data.friends.filter((friend) =>
@@ -127,12 +129,12 @@ export const bindTally = (root, data) => {
   );
 
   const friendsOwe = acceptedFriends
-    .filter((friend) => friend.debt_eur > 0)
-    .sort((a, b) => b.debt_eur - a.debt_eur);
+    .filter((friend) => friend.tally > 0)
+    .sort((a, b) => b.tally - a.tally);
 
   const youOwe = acceptedFriends
-    .filter((friend) => friend.debt_eur < 0)
-    .sort((a, b) => Math.abs(b.debt_eur) - Math.abs(a.debt_eur));
+    .filter((friend) => friend.tally < 0)
+    .sort((a, b) => Math.abs(b.tally) - Math.abs(a.tally));
 
   renderInlineList(root, friendsOwe, {
     list: '[data-list="friends-owe"]',
@@ -148,8 +150,8 @@ export const bindTally = (root, data) => {
   });
 
   const trustAgreements = acceptedFriends
-    .filter((friend) => (friend.trust_credit_limit_eur || 0) > 0)
-    .sort((a, b) => b.trust_credit_limit_eur - a.trust_credit_limit_eur);
+    .filter((friend) => friend.trust_limit > 0)
+    .sort((a, b) => b.trust_limit - a.trust_limit);
 
   renderInlineList(
     root,
@@ -159,7 +161,7 @@ export const bindTally = (root, data) => {
       template: '[data-template="trust-item"]',
     },
     {
-      formatAmount: (entry) => formatCurrency(entry.trust_credit_limit_eur || 0),
+      formatAmount: (entry) => formatAmount(entry.trust_limit, currency),
       amountAsHtml: false,
       skipSignClass: true,
     }

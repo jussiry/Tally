@@ -74,10 +74,23 @@ const buildBobPaymentRequestEntry = (createdAt) =>
     payload: { request_id: "pr-seed-1", amount_eur: 12, note: "Coffee round" },
   });
 
+// Bob's record of €42 to Alice, behind both seeds' tally (tallies are
+// derived from the ledger). Unsigned for the same reason as the request; both
+// seeds hold the same id, so sync between them skips it as already stored.
+const buildGroceriesEntry = (createdAt) =>
+  createLedgerEntryModel({
+    id: "peer-seed-tx-4",
+    type: MessageType.TRANSACTION_CREATED,
+    from_user_id: BOB.publicKeyNpub,
+    to_user_id: ALICE.publicKeyNpub,
+    timestamp: createdAt,
+    originated_at: createdAt,
+    payload: { transaction_id: "tx-seed-4", amount_eur: 42, date: createdAt.slice(0, 10), note: "Groceries" },
+  });
+
 const buildAliceState = () => {
   const now = new Date();
   const iso = (d) => new Date(now.getTime() - d * 86400000).toISOString();
-  const date = (d) => iso(d).slice(0, 10);
 
   return {
     model_version: DATA_MODEL_VERSION,
@@ -93,20 +106,13 @@ const buildAliceState = () => {
           person_id: BOB.publicKeyNpub,
           person_name: BOB.name,
           friendship_status: FriendshipStatus.ACCEPTED,
-          debt_eur: 42,
-          trust_credit_limit_eur: 200,
-          recent_transactions: [
-            { id: "tx-seed-4", date: date(2), amount_eur: 42, note: "Groceries" },
-          ],
+          trust_limits: { EUR: 20000 },
           last_synced_at: iso(1),
         },
         {
           person_id: CAROL.publicKeyNpub,
           person_name: CAROL.name,
           friendship_status: FriendshipStatus.PENDING_INCOMING,
-          debt_eur: 0,
-          trust_credit_limit_eur: 0,
-          recent_transactions: [],
           last_synced_at: "",
         },
       ],
@@ -115,7 +121,7 @@ const buildAliceState = () => {
       [BOB.publicKeyNpub]: { id: BOB.publicKeyNpub, public_key: BOB.publicKeyNpub, public_key_hex: BOB.publicKeyHex, name: BOB.name },
       [CAROL.publicKeyNpub]: { id: CAROL.publicKeyNpub, public_key: CAROL.publicKeyNpub, public_key_hex: CAROL.publicKeyHex, name: CAROL.name },
     },
-    ledger: [buildBobPaymentRequestEntry(iso(0))],
+    ledger: [buildBobPaymentRequestEntry(iso(0)), buildGroceriesEntry(iso(2))],
     outbox: [],
     processed_peer_message_ids: [],
   };
@@ -124,7 +130,6 @@ const buildAliceState = () => {
 const buildBobState = () => {
   const now = new Date();
   const iso = (d) => new Date(now.getTime() - d * 86400000).toISOString();
-  const date = (d) => iso(d).slice(0, 10);
 
   return {
     model_version: DATA_MODEL_VERSION,
@@ -140,20 +145,14 @@ const buildBobState = () => {
           person_id: ALICE.publicKeyNpub,
           person_name: ALICE.name,
           friendship_status: FriendshipStatus.ACCEPTED,
-          debt_eur: -42,
-          trust_credit_limit_eur: 200,
-          recent_transactions: [
-            { id: "tx-seed-4", date: date(2), amount_eur: -42, note: "Groceries" },
-          ],
+          trust_limits: { EUR: 20000 },
           last_synced_at: iso(1),
         },
         {
           person_id: CAROL.publicKeyNpub,
           person_name: CAROL.name,
           friendship_status: FriendshipStatus.ACCEPTED,
-          debt_eur: 0,
-          trust_credit_limit_eur: 100,
-          recent_transactions: [],
+          trust_limits: { EUR: 10000 },
           last_synced_at: iso(3),
         },
       ],
@@ -162,7 +161,7 @@ const buildBobState = () => {
       [ALICE.publicKeyNpub]: { id: ALICE.publicKeyNpub, public_key: ALICE.publicKeyNpub, public_key_hex: ALICE.publicKeyHex, name: ALICE.name },
       [CAROL.publicKeyNpub]: { id: CAROL.publicKeyNpub, public_key: CAROL.publicKeyNpub, public_key_hex: CAROL.publicKeyHex, name: CAROL.name },
     },
-    ledger: [],
+    ledger: [buildGroceriesEntry(iso(2))],
     outbox: [],
     processed_peer_message_ids: [],
   };
@@ -186,18 +185,13 @@ const buildCarolState = () => {
           person_id: ALICE.publicKeyNpub,
           person_name: ALICE.name,
           friendship_status: FriendshipStatus.PENDING_OUTGOING,
-          debt_eur: 0,
-          trust_credit_limit_eur: 0,
-          recent_transactions: [],
           last_synced_at: "",
         },
         {
           person_id: BOB.publicKeyNpub,
           person_name: BOB.name,
           friendship_status: FriendshipStatus.ACCEPTED,
-          debt_eur: 0,
-          trust_credit_limit_eur: 100,
-          recent_transactions: [],
+          trust_limits: { EUR: 10000 },
           last_synced_at: iso(3),
         },
       ],
