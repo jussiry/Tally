@@ -99,7 +99,7 @@
   overflow: hidden;
 }
 
-/* An example note ("e.g. for the taxi ride"): quieter than typed text. */
+/* An example note ("e.g. the taxi ride"): quieter than typed text. */
 .form-textarea::placeholder {
   font-size: 15px;
   color: var(--muted);

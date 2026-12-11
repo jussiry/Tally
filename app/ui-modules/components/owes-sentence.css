@@ -1,7 +1,7 @@
 /*
 .owes-sentence — reusable two-row sentence layout reading as
-"[name-or-select] owes [name-or-select] [amount] [currency]" with optional
-preview amounts below the names. The debtor slot (column 1) renders in red,
+"[name-or-select] owes [name-or-select]", spread across the whole row, with
+optional preview amounts below the names. The debtor slot (column 1) renders in red,
 the creditor slot (column 3) in green. Used in both record and request flows.
 
 Slot positions are fixed by CSS so the markup order can vary between pages
@@ -11,7 +11,8 @@ Slot positions are fixed by CSS so the markup order can vary between pages
 .owes-sentence {
   position: relative;
   display: grid;
-  grid-template-columns: auto auto auto auto auto;
+  grid-template-columns: auto auto auto;
+  justify-content: space-between;
   grid-template-rows: auto auto;
   align-items: baseline;
   column-gap: 8px;
@@ -38,7 +39,7 @@ Slot positions are fixed by CSS so the markup order can vary between pages
 }
 
 /* "Choose friend…" placeholder, shown until a friend is picked. Smaller so it
-   fits beside "owes <name> <amount>" on a phone-width row. */
+   reads as a hint beside "owes <name>". */
 .owes-sentence-select.is-placeholder {
   color: var(--muted);
   font-weight: 400;
@@ -56,22 +57,6 @@ Slot positions are fixed by CSS so the markup order can vary between pages
   grid-column: 2;
   color: var(--muted);
   white-space: nowrap;
-}
-
-.owes-sentence-amount {
-  grid-row: 1;
-  grid-column: 4;
-  width: 4ch;
-  padding: 3px;
-  text-align: right;
-}
-
-.owes-sentence-currency {
-  grid-row: 1;
-  grid-column: 5;
-  font-size: 20px;
-  font-weight: 700;
-  color: var(--ink);
 }
 
 /* Scoped override for the friend selector inside an owes-sentence — keeps the
@@ -103,3 +88,37 @@ Slot positions are fixed by CSS so the markup order can vary between pages
 .owes-sentence-preview--creditor { grid-column: 3; color: var(--accent-deep); }
 
 .owes-sentence-preview.is-visible { visibility: visible; }
+
+/* The row under the sentence: "[amount] [currency] for [note]". The note
+   takes whatever width is left. */
+.amount-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.amount-row-amount {
+  flex: none;
+  width: 6ch;
+  padding: 3px 6px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  text-align: right;
+}
+
+.amount-row-currency {
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.amount-row-for {
+  color: var(--muted);
+  text-transform: none;
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+
+.amount-row-note {
+  flex: 1;
+  min-width: 0;
+}
