@@ -47,7 +47,7 @@ import { getMainRelayUrl } from "../utils/relay-url.js";
 import { SignerType } from "../models/data-model.js";
 import { appendLedgerEntry, hasValidLedgerValues, mergeSyncedLedgerEntries } from "../ledger.js";
 import { formatAmount } from "../money.js";
-import { findRoutes, getRoute, getRoutingTransport, registerPurpose } from "../routing/index.js";
+import { findRoutes, getRoute, getRoutingTransport, registerPurpose, subscribeRoutingEvents } from "../routing/index.js";
 import { showNotification } from "../ui/notifications.js";
 import { showLocalOsNotification } from "../notify/local-os-notification.js";
 import {
@@ -68,6 +68,7 @@ import {
 } from "./core.js";
 import { Direction, getCapacityIn, getCapacityOut } from "./reservations.js";
 import { logRoutedEvent } from "./log.js";
+import { describeSearch } from "./search-log.js";
 
 export const PAY_PURPOSE = "pay";
 
@@ -323,19 +324,37 @@ const logFailure = (state, payment, reason) =>
 
 /**
  * Ask routing for a "pay" route to `payeeId` that can carry the amount (whole
- * smallest units). Resolves to `{ route_id, first_hop, legs }`, or null.
+ * smallest units). Resolves to `{ route_id, first_hop, legs, asked }` (asked:
+ * how many friends the search went to), or null.
  */
 export const findPaymentRoute = async ({ payeeId, payeeName = "", amount, currency }) => {
-  const routes = await findRoutes({ purpose: PAY_PURPOSE, target: payeeId, amount, currency });
-  if (routes.length > 0) return routes[0];
+  // The search's own report (whom it asked, who was offline) goes in the log.
+  /** @type {any} */
+  let searched = null;
+  const stop = subscribeRoutingEvents((event) => {
+    if (event?.kind === "searched" && event.target === payeeId && event.purpose === PAY_PURPOSE) searched = event;
+  });
+  let routes = [];
+  try {
+    routes = await findRoutes({ purpose: PAY_PURPOSE, target: payeeId, amount, currency });
+  } finally {
+    stop();
+  }
+  const state = await loadState();
   logRoutedEvent({
     paymentId: "",
     role: Role.PAYER,
     stage: "route",
-    reason: "no_route",
-    text: `No route to ${payeeName || "the payee"} with enough trust for ${formatAmount(amount, currency)}`,
+    reason: routes.length > 0 ? "route_found" : "no_route",
+    text:
+      searched && hasUser(state)
+        ? describeSearch(state, searched, payeeName)
+        : routes.length > 0
+        ? `Route search to ${payeeName || "the payee"} for ${formatAmount(amount, currency)}: route found.`
+        : `No route to ${payeeName || "the payee"} with enough trust for ${formatAmount(amount, currency)}: nobody to ask (not connected?).`,
   });
-  return null;
+  // How many friends the search went to, for the payer's progress lines.
+  return routes[0] ? { ...routes[0], asked: searched?.asked.length ?? 0 } : null;
 };
 
 /**

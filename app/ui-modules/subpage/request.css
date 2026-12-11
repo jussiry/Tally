@@ -49,3 +49,10 @@
 .request-qr-display canvas {
   border-radius: 10px;
 }
+
+.request-qr-hint {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}

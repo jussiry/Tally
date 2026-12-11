@@ -7,10 +7,14 @@ This module binds the request subpage. It provides two tabs:
    as the debtor; opened from the Tally page the select starts on "Choose
    friend…" and the submit stays disabled until a friend and a positive amount
    are given (see `bindFriendSelect`).
-2. "Create QR code" — generate a QR code encoding the user's public key with
-   optional amount and note so a sender can scan it.
+2. "Create QR code" — generate a QR code encoding the user's public key,
+   amount and note so a sender can scan it. It shows only once the amount
+   is above zero and the note isn't empty.
 
-Tab state is local to this page visit; switching tabs shows/hides panels.
+What was typed (both tabs' amount and note, the friend, the open tab) is
+kept in memory for as long as the app runs: leaving the page, a redraw, or
+sending a request or being paid doesn't clear it, since the same request is
+often made of several people. A restart starts empty.
 @category ui
 */
 
@@ -25,19 +29,44 @@ const getFirstName = (fullName) => fullName.split(/\s+/)[0] || fullName;
 
 const QR_UPDATE_DEBOUNCE_MS = 300;
 
+/** What was typed on this page, kept until the app restarts. */
+const remembered = {
+  tab: "request-friend",
+  friendId: "",
+  amount: "",
+  note: "",
+  qrAmount: "",
+  qrNote: "",
+};
+
+// Fill an input from memory and keep memory in step with it. The input
+// event lets the page's own listeners (previews, QR code) see the value.
+const remember = (el, key) => {
+  if (!el) return;
+  if (remembered[key]) {
+    el.value = remembered[key];
+    queueMicrotask(() => el.dispatchEvent(new Event("input", { bubbles: true })));
+  }
+  el.addEventListener("input", () => {
+    remembered[key] = el.value;
+  });
+};
+
 const bindTabs = (root) => {
   const tabs = root.querySelectorAll("[data-tab]");
   const panels = root.querySelectorAll("[data-panel]");
 
-  tabs.forEach((tab) => {
-    tab.addEventListener("click", () => {
-      const target = tab.dataset.tab;
-      tabs.forEach((t) => t.classList.toggle("request-tab--active", t.dataset.tab === target));
-      panels.forEach((p) => {
-        p.hidden = p.dataset.panel !== target;
-      });
+  const show = (target) => {
+    remembered.tab = target;
+    tabs.forEach((t) => t.classList.toggle("request-tab--active", t.dataset.tab === target));
+    panels.forEach((p) => {
+      p.hidden = p.dataset.panel !== target;
     });
+  };
+  tabs.forEach((tab) => {
+    tab.addEventListener("click", () => show(tab.dataset.tab));
   });
+  if (Array.from(tabs).some((tab) => tab.dataset.tab === remembered.tab)) show(remembered.tab);
 };
 
 const bindRequestFriend = (root, data, friendId) => {
@@ -105,13 +134,22 @@ const bindRequestFriend = (root, data, friendId) => {
     },
   });
 
+  remember(amountEl, "amount");
+  remember(messageEl, "note");
+  // A friend named by the route wins; else the one chosen last time.
+  const rememberedFriend = acceptedFriends.some((friend) => friend.person_id === remembered.friendId)
+    ? remembered.friendId
+    : undefined;
   bindFriendSelect({
     selectEl,
     friends: acceptedFriends,
-    friendId,
+    friendId: friendId || rememberedFriend,
     amountEl,
     submitEl,
-    onChange: (friend) => updateSubmitLabel(friend?.person_name || friend?.person_id),
+    onChange: (friend) => {
+      remembered.friendId = friend?.person_id || "";
+      updateSubmitLabel(friend?.person_name || friend?.person_id);
+    },
   });
 
   return {
@@ -138,6 +176,9 @@ const bindQrCode = (root, data) => {
     messageEl.addEventListener("input", autoGrow);
   }
 
+  remember(amountEl, "qrAmount");
+  remember(messageEl, "qrNote");
+
   if (!userPublicKey || !qrEl) {
     return;
   }
@@ -150,12 +191,16 @@ const bindQrCode = (root, data) => {
 
     const amount = amountEl ? parseFloat(amountEl.value) : 0;
     const note = messageEl ? messageEl.value.trim() : "";
-    const uri = encodePayUri(
-      userPublicKey,
-      Number.isFinite(amount) && amount > 0 ? amount : null,
-      note || null,
-      { name: data?.you?.name || "" },
-    );
+    // A code is only shown for a whole request: an amount above zero and a
+    // note, so nobody scans a half-typed one.
+    if (!(Number.isFinite(amount) && amount > 0) || !note) {
+      const hint = document.createElement("p");
+      hint.className = "request-qr-hint";
+      hint.textContent = "Enter an amount and a note to show the QR code.";
+      qrEl.replaceChildren(hint);
+      return;
+    }
+    const uri = encodePayUri(userPublicKey, amount, note, { name: data?.you?.name || "" });
 
     qrEl.innerHTML = "";
     const canvas = document.createElement("canvas");

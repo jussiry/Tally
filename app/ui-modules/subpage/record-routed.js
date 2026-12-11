@@ -3,21 +3,20 @@ The Record page's routed mode (TIP-7): paying someone who isn't a friend,
 through a route of friends.
 
 The page enters it when the person paid isn't an accepted friend: scanned
-from their QR code, or opened as `#record/<their key>`. The submit button then
-works in two steps, because the payer confirms the route by hand:
+from their QR code, or opened as `#record/<their key>`. "Pay Dave" then
+does it all: asks routing (TIP-15) for a route with enough trust for the
+amount and, as soon as one is found, pays along it. Waiting for the payer to
+confirm the route would only give the route time to fall apart; a step to
+confirm may come back with fees, which aren't known before the route is.
 
-  1. "Find a route to Dave" asks routing (TIP-15) for a route with enough
-     trust for the amount. The button becomes "Pay Dave €5.00 via 1 friend".
-  2. That button pays along the route. The status line below follows the
-     payment until Dave has it, or says why it failed.
-
-Changing the amount forgets a found route, since it was checked for the old
-amount. The payment itself runs in js/routed/payments.js.
+Below the button, a list of lines follows the payment: the search, the route
+found (how many hops, after asking how many friends), and the result. The
+payment itself runs in js/routed/payments.js.
 
 The app redraws the open page on every data change, and a payment changes
 data at each step. So what is under way lives here, outside the page
 (`current`), and each drawing of the page attaches to it: the payee, amount,
-note, route and payment survive, until the user leaves the page.
+note, lines and payment survive, until the user leaves the page.
 @category ui
 */
 
@@ -27,18 +26,13 @@ import { formatAmount, HOME_CURRENCY, toMinor } from "../../js/money.js";
 
 const firstName = (name) => (name || "").split(/\s+/)[0] || name || "them";
 
-const viaText = (legs) => {
-  const friends = Math.max(legs - 1, 1);
-  return `via ${friends} friend${friends === 1 ? "" : "s"}`;
-};
-
 /**
  * The routed payment being prepared or made on the open Record page.
  * @type {null | {
  *   payee: { id: string, name: string },
  *   amount: string, note: string,
- *   route: any, busy: boolean, paymentId: string, firstHop: string, done: boolean,
- *   label: string, status: string, variant: string,
+ *   busy: boolean, paymentId: string, firstHop: string, done: boolean,
+ *   label: string, lines: { key: string, text: string, variant: string }[],
  * }}
  */
 let current = null;
@@ -51,29 +45,33 @@ if (typeof window !== "undefined") {
   });
 }
 
-const findLabel = (payee) => `Find a route to ${firstName(payee.name)}`;
+const payLabel = (payee) => `Pay ${firstName(payee.name)}`;
 
 const blank = (payee) => ({
   payee,
   amount: "",
   note: "",
-  route: null,
   busy: false,
   paymentId: "",
   firstHop: "",
   done: false,
-  label: findLabel(payee),
-  status: "",
-  variant: "",
+  label: payLabel(payee),
+  lines: [],
 });
 
 const paint = () => {
   if (!view || !current) return;
   if (view.submitLabelEl) view.submitLabelEl.textContent = current.label;
   if (view.statusEl) {
-    view.statusEl.textContent = current.status;
-    view.statusEl.hidden = !current.status;
-    view.statusEl.dataset.variant = current.variant;
+    view.statusEl.replaceChildren(
+      ...current.lines.map((line) => {
+        const item = document.createElement("li");
+        item.textContent = line.text;
+        if (line.variant) item.dataset.variant = line.variant;
+        return item;
+      })
+    );
+    view.statusEl.hidden = current.lines.length === 0;
   }
 };
 
@@ -83,28 +81,30 @@ const update = (changes) => {
   paint();
 };
 
+/** Set the line `key` (added at the end the first time), then repaint. */
+const say = (key, text, variant = "") => {
+  if (!current) return;
+  const line = current.lines.find((candidate) => candidate.key === key);
+  if (line) Object.assign(line, { text, variant });
+  else current.lines.push({ key, text, variant });
+  paint();
+};
+
 const applyPayment = (payment) => {
   if (!current || payment.id !== current.paymentId) return;
   const payee = firstName(current.payee.name);
   if (payment.status === "proposed") {
-    update({ status: `Waiting for ${payee}…`, variant: "" });
+    say("result", `Waiting for ${payee} and the friends between…`);
   } else if (payment.status === "committed") {
-    update({
-      done: true,
-      busy: false,
-      label: "Done",
-      status: payment.received ? `Paid — ${payee} has it.` : `Paid. Waiting for ${payee} to confirm…`,
-      variant: "success",
-    });
+    say(
+      "result",
+      payment.received ? `Payment completed. ${payee} has it.` : `Payment completed. Waiting for ${payee} to confirm…`,
+      "success"
+    );
+    update({ done: true, busy: false, label: "Done" });
   } else {
-    update({
-      busy: false,
-      route: null,
-      paymentId: "",
-      label: findLabel(current.payee),
-      status: `Payment failed: ${describeRoutedReason(payment.reason)}. Nothing was paid.`,
-      variant: "error",
-    });
+    say("result", `Payment failed: ${describeRoutedReason(payment.reason)}. Nothing was paid.`, "error");
+    update({ busy: false, paymentId: "", label: payLabel(current.payee) });
   }
 };
 
@@ -152,9 +152,6 @@ export const bindRoutedPayment = ({ submitEl, submitLabelEl, statusEl, amountEl,
   amountEl?.addEventListener("input", () => {
     if (!current || !getPayee()) return;
     current.amount = amountEl.value;
-    if (!current.busy && !current.paymentId && !current.done) {
-      update({ route: null, label: findLabel(current.payee), status: "", variant: "" });
-    }
   });
   messageEl?.addEventListener("input", () => {
     if (current && getPayee()) current.note = messageEl.value;
@@ -170,47 +167,42 @@ export const bindRoutedPayment = ({ submitEl, submitLabelEl, statusEl, amountEl,
     const amount = parseFloat(current.amount);
     if (!Number.isFinite(amount) || amount <= 0) return;
     const amountText = formatAmount(toMinor(amount, HOME_CURRENCY), HOME_CURRENCY);
+    const name = firstName(payee.name);
     const session = current;
 
-    if (!session.route) {
-      update({ busy: true, status: `Finding a route to ${firstName(payee.name)}…`, variant: "" });
-      const found = await findRoutedPaymentRoute({ payeeId: payee.id, payeeName: payee.name, amount });
-      if (current !== session) return;
-      if (!found) {
-        update({
-          busy: false,
-          status: `No route found: no chain of online friends has enough trust to carry ${amountText} to ${firstName(payee.name)} right now.`,
-          variant: "error",
-        });
-        return;
-      }
-      update({
-        busy: false,
-        route: found,
-        label: `Pay ${firstName(payee.name)} ${amountText} ${viaText(found.legs)}`,
-        status: `Route found ${viaText(found.legs)}, starting with ${friendName(found.first_hop)}.`,
-        variant: "",
-      });
+    // A new attempt starts a fresh list.
+    update({ busy: true, paymentId: "", firstHop: "", lines: [] });
+    say("search", `Searching for a route to ${name}…`);
+    const route = await findRoutedPaymentRoute({ payeeId: payee.id, payeeName: payee.name, amount });
+    if (current !== session) return;
+    if (!route) {
+      say(
+        "route",
+        `No route found: no chain of online friends has enough trust to carry ${amountText} to ${name} right now. The Logs page says where the search stopped.`,
+        "error"
+      );
+      update({ busy: false });
       return;
     }
+    const asked = route.asked || 0;
+    say(
+      "route",
+      `Route of ${route.legs} hops found after asking ${asked} friend${asked === 1 ? "" : "s"}, starting with ${friendName(route.first_hop)}.`
+    );
 
-    update({ busy: true, firstHop: session.route.first_hop, status: "Paying…", variant: "" });
+    say("result", `Paying ${amountText}…`);
+    update({ firstHop: route.first_hop });
     const result = await createRoutedPayment({
       payeeId: payee.id,
       payeeName: payee.name,
       amount,
       note: session.note,
-      route: session.route,
+      route,
     });
     if (current !== session) return;
     if (!result || !("id" in result)) {
-      update({
-        busy: false,
-        route: null,
-        label: findLabel(payee),
-        status: `Payment failed: ${describeRoutedReason(result?.error)}. Nothing was paid.`,
-        variant: "error",
-      });
+      say("result", `Payment failed: ${describeRoutedReason(result?.error)}. Nothing was paid.`, "error");
+      update({ busy: false });
       return;
     }
     update({ paymentId: result.id });

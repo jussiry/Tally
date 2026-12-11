@@ -5,13 +5,14 @@ Only accepted friendships can be used for transactions, so the binder also owns 
 
 The submit button label names the chosen friend. Opened from a friend page (`#record/<friendId>`) that friend is preselected; opened from the Tally page the select starts on "Choose friend…" and the submit stays disabled until a friend and a positive amount are given (see `bindFriendSelect`).
 
-Someone who isn't a friend can be paid through a route of friends (TIP-7): scanning their QR code, or opening `#record/<their key>`, adds them to the select as "Dave (via friends)" and switches the page to routed mode (record-routed.js).
+Someone who isn't a friend can be paid through a route of friends (TIP-7): scanning their QR code, or opening `#record/<their key>`, adds them to the select as "Dave (via friends)" and switches the page to routed mode (record-routed.js), where "Pay Dave" finds a route and pays along it.
 @category ui
 */
 
 import { isAcceptedFriendshipStatus } from "../../js/utils/friendships.js";
 import { loadVendorScript } from "../../js/utils/vendor-loader.js";
 import { parseIouUri } from "../../js/utils/qr-uri.js";
+import { showNotification } from "../../js/ui/notifications.js";
 import { bindFriendSelect, bindOwesPreview } from "../components/owes-sentence.js";
 import { randomNotePlaceholder } from "../../js/utils/note-placeholders.js";
 import { mountRecurrenceField } from "../components/recurrence-field.js";
@@ -266,6 +267,9 @@ export const bindRecord = (root, data, friendId) => {
     const payeeId = matchedFriend ? matchedFriend.person_id : parsed.key;
     if (!matchedFriend && !addRoutedPayee({ id: parsed.key, name: parsed.name || "" })) {
       void stopScanner();
+      showNotification({
+        text: parsed.key === data?.you?.id ? "That's your own QR code." : "This QR code has no key that can be paid.",
+      });
       return;
     }
     if (selectEl) selectEl.value = payeeId;

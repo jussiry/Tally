@@ -125,7 +125,7 @@ const snapshot = (client) =>
       endpoints: state.ledger
         .filter((entry) => entry.type === "routed_payment")
         .map((entry) => ({ from: entry.from_user_id, to: entry.to_user_id, ...entry.payload })),
-      log: getRoutedLog().map((entry) => ({ reason: entry.reason, role: entry.role, text: entry.text })),
+      log: getRoutedLog().map((entry) => ({ reason: entry.reason, role: entry.role, stage: entry.stage, text: entry.text })),
     };
   });
 
@@ -253,7 +253,24 @@ const runPhases = async ({ assert, createSeededClient, harness }, clients) => {
     const noRoute = await findRoute(alice, C, 20000);
     assert.equal(noRoute, null, "no route can carry €200");
     const a2 = await snapshot(alice);
-    assert.ok(a2.log.some((entry) => entry.reason === "no_route"), "Alice's log records the missing route");
+    const noRouteEntry = a2.log.find((entry) => entry.reason === "no_route");
+    assert.ok(noRouteEntry, "Alice's log records the missing route");
+    assert.match(noRouteEntry.text, /asked Bob/, "…and whom she asked");
+    assert.ok(a1.log.some((entry) => entry.reason === "route_found"), "Alice's log records the route found");
+    // Bob's Logs say why each search stopped or went on.
+    const b2 = await waitFor(async () => {
+      const snap = await snapshot(bob);
+      return snap.log.some((entry) => entry.reason === "cant_enter") ? snap : null;
+    }, { label: "Bob's log explains the stopped search" });
+    assert.match(
+      b2.log.find((entry) => entry.reason === "cant_enter").text,
+      /Alice can come to owe you only €70\.00 more \(trust limit €100\.00\)/,
+      "…with the trust numbers"
+    );
+    assert.ok(
+      b2.log.some((entry) => entry.reason === "answered" && /friend Carol/.test(entry.text)),
+      "Bob's log records answering for Carol"
+    );
 
     // --- 3. Two €40 payments compete for Bob's €70 of room -----------------
     const routeA = await findRoute(alice, C, 4000);

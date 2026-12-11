@@ -39,7 +39,30 @@ export const isRoutingMessageType = (type) => ROUTING_MESSAGE_TYPES.has(type);
 const purposes = new Map();
 const algorithms = new Map([[flood.ALGORITHM, flood]]);
 const routes = new Map();
+const listeners = new Set();
 let transport = null;
+
+/**
+ * Hear how searches went on this node: `{ kind: "searched", … }` when this
+ * node's own search ends (whom it asked, who was offline, how many routes),
+ * and `{ kind: "handled", outcome, … }` for each search from a friend
+ * (cant_enter, answered, no_legs_left, passed_on). For diagnostics: the
+ * routed-payment log shows them. Returns an unsubscribe function.
+ */
+export const subscribeRoutingEvents = (listener) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+const report = (event) => {
+  listeners.forEach((listener) => {
+    try {
+      listener(event);
+    } catch {
+      // A listener's failure never stops a search.
+    }
+  });
+};
 
 /**
  * @param {string} name e.g. "pay"
@@ -102,6 +125,7 @@ const context = () => ({
   purposes,
   loadNode,
   rememberRoute,
+  report,
   isOnline: (userId) => Boolean(transport?.isOnline(userId)),
   send: async (toUserId, type, payload) => {
     if (!transport) return false;

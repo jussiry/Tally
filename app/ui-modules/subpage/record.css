@@ -59,18 +59,25 @@
   padding: 8px 20px;
 }
 
-/* Routed mode (record-routed.js): where a payment through friends stands. */
+/* Routed mode (record-routed.js): a payment through friends, step by step. */
 .routed-status {
   margin: 0;
+  padding: 0;
+  list-style: none;
   font-size: 13px;
   color: var(--muted);
-  text-align: center;
+  display: grid;
+  gap: 4px;
 }
 
-.routed-status[data-variant="success"] {
+.routed-status[hidden] {
+  display: none;
+}
+
+.routed-status li[data-variant="success"] {
   color: var(--ok);
 }
 
-.routed-status[data-variant="error"] {
+.routed-status li[data-variant="error"] {
   color: var(--danger);
 }

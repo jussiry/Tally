@@ -134,15 +134,21 @@ export const search = async (ctx, { purpose, target, amount, currency, maxLegs }
     salt,
     legs_left: maxLegs - 1,
   };
-  let sent = 0;
+  const asked = [];
+  const offline = [];
+  const failed = [];
   for (const friend of node.friends) {
     if (friend.id === target) continue;
-    if (!ctx.isOnline(friend.id)) continue;
+    if (!ctx.isOnline(friend.id)) {
+      offline.push(friend.id);
+      continue;
+    }
     if (!rules.canLeave(friend.id, query, node.state, { isOrigin: true })) continue;
-    if (await ctx.send(friend.id, MessageType.ROUTE_SEARCH, payload)) sent += 1;
+    if (await ctx.send(friend.id, MessageType.ROUTE_SEARCH, payload)) asked.push(friend.id);
+    else failed.push(friend.id);
   }
-  log(`Search ${short(searchId)} for ${amount} ${currency} sent to ${sent} friend(s)`);
-  if (sent === 0) finish();
+  log(`Search ${short(searchId)} for ${amount} ${currency} sent to ${asked.length} friend(s)`);
+  if (asked.length === 0) finish();
 
   await done;
   clearTimeout(totalTimer);
@@ -150,7 +156,9 @@ export const search = async (ctx, { purpose, target, amount, currency, maxLegs }
   const search = searches.get(searchId);
   if (search) search.onFound = null;
   // Fewest legs first; among equals, the earliest reply (stable sort).
-  return found.slice().sort((a, b) => a.legs - b.legs);
+  const routes = found.slice().sort((a, b) => a.legs - b.legs);
+  ctx.report({ kind: "searched", search_id: searchId, ...query, target, asked, offline, failed, routes: routes.length });
+  return routes;
 };
 
 const handleSearch = async (ctx, from, payload) => {
@@ -177,9 +185,12 @@ const handleSearch = async (ctx, from, payload) => {
   if (!node || !rules) return;
   if (!node.friends.some((friend) => friend.id === from)) return;
   log(`Search ${short(searchId)} from ${short(from)}, ${legsLeft} leg(s) left`);
+  const report = (outcome, extra = {}) =>
+    ctx.report({ kind: "handled", search_id: searchId, ...query, from, legs_left: legsLeft, outcome, ...extra });
 
   if (!rules.canEnter(from, query, node.state)) {
     log(`Search ${short(searchId)} can't enter from ${short(from)}`);
+    report("cant_enter");
     return;
   }
 
@@ -207,20 +218,38 @@ const handleSearch = async (ctx, from, payload) => {
       route_id: routeId,
       legs: 1,
     });
+    report("answered", { target: targetFriend.id });
     return;
   }
 
+  // The target is a friend but this edge can't carry the amount: say so,
+  // and still pass the search on, since another friend may reach the target.
+  const targetInfo = targetFriend
+    ? { target: targetFriend.id, target_online: ctx.isOnline(targetFriend.id) }
+    : {};
   if (targetFriend) log(`Search ${short(searchId)}: the target is a friend but can't be reached for this amount`);
-  if (legsLeft < 2) return;
+  if (legsLeft < 2) {
+    report("no_legs_left", targetInfo);
+    return;
+  }
   const forwarded = { ...payload, legs_left: legsLeft - 1 };
-  let sent = 0;
+  const passedTo = [];
+  const offline = [];
+  const noRoom = [];
   for (const friend of node.friends) {
     if (friend.id === from || friend.id === targetFriend?.id) continue;
-    if (!ctx.isOnline(friend.id)) continue;
-    if (!rules.canLeave(friend.id, query, node.state, { isOrigin: false })) continue;
-    if (await ctx.send(friend.id, MessageType.ROUTE_SEARCH, forwarded)) sent += 1;
+    if (!ctx.isOnline(friend.id)) {
+      offline.push(friend.id);
+      continue;
+    }
+    if (!rules.canLeave(friend.id, query, node.state, { isOrigin: false })) {
+      noRoom.push(friend.id);
+      continue;
+    }
+    if (await ctx.send(friend.id, MessageType.ROUTE_SEARCH, forwarded)) passedTo.push(friend.id);
   }
-  log(`Search ${short(searchId)} passed on to ${sent} friend(s)`);
+  log(`Search ${short(searchId)} passed on to ${passedTo.length} friend(s)`);
+  report("passed_on", { passed_to: passedTo, offline, no_room: noRoom, ...targetInfo });
 };
 
 const handleFound = async (ctx, from, payload) => {
