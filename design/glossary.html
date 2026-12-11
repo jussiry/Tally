@@ -124,7 +124,12 @@
         payer can cancel it. See <a href="recurring-payments.html">Recurring payments</a>.</dd>
 
       <dt id="trust-limit" data-files="js/commands/trust-limit.js"><a class="term-self" href="#trust-limit">Trust limit, Credit limit</a></dt>
-      <dd>The maximum amount you allow a friend to owe you. Lowering takes effect
+      <dd>The largest tally, either way, you're comfortable having with a
+        friend, agreed by both of you. It doesn't limit payments between the
+        two of you, which you sign by hand. It decides what moves through you
+        automatically: <a href="#routed-payment">routed payments</a>, and
+        later trades. No limit means nothing routes through that friendship.
+        Lowering takes effect
         immediately; raising requires the friend's agreement (sits pending until
         they echo it). "Credit limit" is the legacy term still used on the
         wire (<code>credit_limit_suggestion</code>, <code>credit_limit_eur</code>
@@ -132,32 +137,54 @@
         "Trust limit" is the UI and everyday term.</dd>
 
       <dt id="available-trust" data-files="js/utils/friendships.js js/friends-helpers.js"><a class="term-self" href="#available-trust">Available trust</a></dt>
-      <dd>A friend's <a href="#trust-limit">trust limit</a> plus the current
-        balance with them — how much more they could still owe you before hitting
-        the limit. E.g. a 50 € limit with Bob already owing you 30 € leaves 20 €
-        of available trust (and Bob has 80 €). Never negative: if the balance
-        already exceeds the limit, available trust is 0. The headroom
-        <a href="#routed-payment">routed payments</a> travel through.</dd>
+      <dd>A friend's <a href="#trust-limit">trust limit</a> plus what they
+        owe you: how much more you could come to owe them through
+        <a href="#routed-payment">routed payments</a>. E.g. a 50 € limit with
+        Bob already owing you 30 € gives you 80 € of available trust, and Bob
+        20 € toward you. Never negative. Summed over friends, it is the most
+        you can send through routes. Payments in flight are subtracted
+        (<a href="tip-7-routed-payments.html">TIP-7</a>).</dd>
 
       <dt id="routed-payment"><a class="term-self" href="#routed-payment">Routed payment, Current</a></dt>
       <dd>A payment to someone you are not friends with, made of ordinary
         <a href="#transaction">IOUs</a> passed along a
         <a href="#payment-route">route</a> of friends: Alice owes Bob, Bob owes
-        Charlie, and Bob ends up neutral. All-or-nothing, as one multi-party
-        record that every participant signs, the payer last. Not implemented
+        Charlie, and Bob ends up neutral. All-or-nothing: each
+        <a href="#payment-route">leg</a> is signed by the friend who comes to
+        owe more. No leg binds until the payer signs with the
+        <a href="#commit-key">commit key</a>, so the payer signs last.
+        Intermediaries sign automatically within their
+        <a href="#trust-limit">trust limits</a>. Not implemented
         yet; see <a href="tip-7-routed-payments.html">TIP-7</a>. The website
         calls one a <em>current</em> (currency flowing friend to friend); the
         app says payments <em>flow friend to friend</em>. Formerly "chained
         transaction".</dd>
 
-      <dt id="payment-route"><a class="term-self" href="#payment-route">Route (payment), hop</a></dt>
+      <dt id="payment-route"><a class="term-self" href="#payment-route">Route (payment), hop, leg</a></dt>
       <dd>The path of friends a <a href="#routed-payment">routed payment</a>
         travels along, payer to payee (Alice → Bob → Charlie). Each step between
         two friends is a <em>hop</em>, and every hop must have enough
-        <a href="#available-trust">available trust</a>. A
+        <a href="#available-trust">available trust</a>. A <em>leg</em> is
+        the record of one hop, an IOU known only to those two friends. A
         <a href="tip-2-circular-cancellation.html">circular cancellation</a>
-        runs along a cycle: a path that closes back on itself. Not the UI
+        runs along a cycle: a path that closes back on itself. Found by
+        <a href="#routing">routing</a>. Not the UI
         <a href="#route">route</a>. Formerly "chain".</dd>
+
+      <dt id="routing"><a class="term-self" href="#routing">Routing, route search</a></dt>
+      <dd>Finding a <a href="#payment-route">route</a> with enough trust on
+        every hop, without anyone publishing their friendships. A separate
+        module, used by routed payments, circular cancellation and trading.
+        Version 1 floods a search from friend to friend, a few hops at most.
+        Each hop remembers only its two neighbours on the route found. See
+        <a href="tip-15-routing.html">TIP-15</a>.</dd>
+
+      <dt id="commit-key"><a class="term-self" href="#commit-key">Commit key</a></dt>
+      <dd>A one-time key the payer makes for each
+        <a href="#routed-payment">routed payment</a>, named in every leg.
+        Its signature commits the payment, or cancels it, and anyone on the
+        route can check that signature without learning who the payer is.
+        See <a href="tip-7-routed-payments.html">TIP-7</a>.</dd>
 
       <dt id="command" data-files="js/commands/index.js js/commands/transaction.js js/commands/friendship.js js/commands/payment-request.js js/commands/trust-limit.js js/commands/relays.js js/commands/stun.js js/commands/user.js"><a class="term-self" href="#command">Command</a></dt>
       <dd>A domain module under <code>app/js/commands/</code> that performs one

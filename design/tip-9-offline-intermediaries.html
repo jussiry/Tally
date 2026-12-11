@@ -12,6 +12,7 @@
 <h1>TIP-9: Offline Intermediaries</h1>
 <div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-9</td></tr><tr><td>Title</td><td>Offline Intermediaries — binding routing budgets</td></tr><tr><td>Status</td><td>Draft</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-10-16</td></tr><tr><td>Extends</td><td><a href="tip-7-routed-payments.html">TIP-7</a></td></tr></tbody></table></div>
 <hr />
+<p><em>Note (2026-12-11):</em> TIP-7 now records a routed payment as legs between friends, each signed by its debtor and bound by the payer's commit key, not as one record that everyone signs. Read "every participant signed" below as "every leg carries its debtor's signature". An offline Bob's outgoing leg carries a budget use in place of his signature. Bob learns of his payments by syncing his legs with both neighbours.</p>
 <h2>Summary</h2>
 <p>TIP-7 v1 needs every participant of a routed payment online, because each one signs. This TIP lets an <strong>intermediary be offline</strong> by signing their consent in advance: a <strong>routing budget</strong> — "while I can't be reached, up to €X may be routed from Alice onward through me". The budget is a binding promise, separate from the informal trust limit, opt-in, consumed by use and never self-renewing. The upstream neighbour, who is online, keeps its running total; overspending it is provable fraud, and the intermediary's exposure can never exceed the budget they chose.</p>
 <hr />

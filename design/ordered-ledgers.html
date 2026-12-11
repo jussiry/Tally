@@ -68,7 +68,7 @@
 <ol>
   <li>A fixed rule picks the winner, for example the record with the lower hash.</li>
   <li>The loser's author re-signs it after the winner. Their client does this on its own, the next time it is online.</li>
-  <li>Before re-signing, the client checks the record against the new state. If it no longer holds (a trust limit now exceeded, a condition no longer met), the record is dropped and the user is told what happened, not asked.</li>
+  <li>Before re-signing, the client checks the record against the new state. If it no longer holds (a routed leg now past a trust limit, a condition no longer met), the record is dropped and the user is told what happened, not asked.</li>
 </ol>
 <p>Things to keep in mind:</p>
 <ul>

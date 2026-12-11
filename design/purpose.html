@@ -41,7 +41,7 @@
 
     <h2>Tally and routed payments</h2>
     
-    <ul><li><strong>Tally</strong> — the current balance of IOUs with a friend: positive (they owe you) or negative (you owe them). It only moves when you send or receive an IOU.</li><li><strong>Trust</strong> — the <a href="glossary.html#trust-limit">trust limit</a> you set per friend: the most you're comfortable being owed by them.</li></ul>
+    <ul><li><strong>Tally</strong> — the current balance of IOUs with a friend: positive (they owe you) or negative (you owe them). It only moves when you send or receive an IOU.</li><li><strong>Trust</strong> — the <a href="glossary.html#trust-limit">trust limit</a> you set per friend: the largest tally, either way, you're comfortable having with them. It doesn't limit what the two of you pay each other; it decides what may pass through you automatically.</li></ul>
     <p>Trust limits let value flow between people who <em>don't</em> know each other. If Alice and Bob trust each other and so do Bob and Charlie, Alice can pay Charlie by passing an IOU through Bob: Alice's IOU to Bob, Bob's own IOU to Charlie. Bob is left neutral (equal in and out), and Charlie gets an IOU he trusts. This is a <a href="glossary.html#routed-payment">routed payment</a>: it travels along a <a href="glossary.html#payment-route">route</a> of friends, and routes can be any length, so with enough trust in the network, anyone can transact with anyone. The <a href="glossary.html#available-trust">available trust</a> along a route is the headroom routed payments flow through.</p>
 
     <pre><code>Alice wants to pay Charlie for a table, but they don't know each other.

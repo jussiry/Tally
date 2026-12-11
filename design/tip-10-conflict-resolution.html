@@ -57,7 +57,7 @@ Withdrawal {                      // gives way
 <hr />
 <h2>Routed payments and trades</h2>
 <p>Here it is harder, for three reasons:</p>
-<ul><li><strong>The gainer and the loser need not be friends,</strong> and may not know each other. Intermediaries see only their neighbours (<a href="tip-7-routed-payments.html">TIP-7</a>, partly private payments).</li><li><strong>The record is shared.</strong> Everyone on the route signed it, so nobody can withdraw it without changing other people's legs without their signatures.</li><li><strong>The gainer may be an account made for the purpose,</strong> with no relationship at stake.</li></ul>
+<ul><li><strong>The gainer and the loser need not be friends,</strong> and may not know each other. Intermediaries see only their neighbours (<a href="tip-7-routed-payments.html">TIP-7</a> §Privacy).</li><li><strong>The legs are bound together.</strong> One commit binds every leg on the route, so nobody can withdraw their own leg without leaving a neighbour paying out without being paid in. A late commit is TIP-7's routed conflict (<a href="tip-7-routed-payments.html">TIP-7</a> §Deadline).</li><li><strong>The gainer may be an account made for the purpose,</strong> with no relationship at stake.</li></ul>
 <p>Example: Alice pays Dave through Bob and Carol, and Carol converts euros to hours. Alice collects the signatures, waits a week until Carol's rate has moved, and then commits. Carol loses and Alice gains, and they have never met. This is the option TIP-7 flags for legs in different currencies.</p>
 <pre><code>Alice ──€──&gt; Bob ──€──&gt; Carol ──h──&gt; Dave
 payer                   converts      payee</code></pre>

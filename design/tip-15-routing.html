@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TIP-15 Routing — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="proposal" data-files="js/routing/ js/peer/messages.js js/peer/handlers.js js/utils/friendships.js">
+<h1>TIP-15: Routing</h1>
+<div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-15</td></tr><tr><td>Title</td><td>Routing — finding a route of friends with enough trust</td></tr><tr><td>Status</td><td>Draft — version 1 (flooding) ready to implement</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-12-11</td></tr><tr><td>Used by</td><td><a href="tip-7-routed-payments.html">TIP-7</a> routed payments, <a href="tip-2-circular-cancellation.html">TIP-2</a> circular cancellation, <a href="tip-12-trading.html">TIP-12</a> trading through routes</td></tr></tbody></table></div>
+<hr />
+<h2>Summary</h2>
+<p>Routing finds a <a href="glossary.html#payment-route">route</a> of friends from one person to another, or back to oneself, where every hop has enough trust for the amount. Nobody publishes their friendships to do it. Version 1 has one algorithm, <strong>flooding</strong>: the search goes from friend to friend, at most a few hops, and each hop checks its own trust before passing it on.</p>
+<p>Routing only finds the route. It signs nothing, reserves nothing and moves no money. What it leaves behind is a <strong>route handle</strong>: each hop on the route remembers which friend comes before it and which comes after. The feature that asked for the route then sends its own messages along it. That feature is a routed payment (<a href="tip-7-routed-payments.html">TIP-7</a>), a cancellation (<a href="tip-2-circular-cancellation.html">TIP-2</a>) or later a trade (<a href="tip-12-trading.html">TIP-12</a>).</p>
+<p>The person searching learns that a route exists and how many hops it has, not who is on it. Each hop learns only its two neighbours.</p>
+<hr />
+<h2>A separate module</h2>
+<p>Routing lives in <code>js/routing/</code> and knows nothing about payments. Features plug into it in two ways:</p>
+<ul><li><strong>Purposes</strong> say which hops can carry a search. A feature registers a purpose (<code>"pay"</code>, <code>"cancel"</code>, <code>"trade"</code>) with a rule that every node runs on its own edges: can this amount move from friend X to me, and from me to friend Y? The purpose travels in the search, so each node applies the right rule.</li><li><strong>Algorithms</strong> say how the search travels. Version 1 is <code>"flood-1"</code>. The algorithm's name travels in the search too, so later algorithms (§Later algorithms) can run beside it. A node that doesn't know an algorithm or a purpose ignores the search.</li></ul>
+<pre><code>findRoutes({ purpose, target, amount, currency, maxLegs, algorithm })
+  → [{ route_id, first_hop, legs }]     // best first; empty when none found
+
+registerPurpose(name, { canEnter(fromFriend, query), canLeave(toFriend, query) })
+
+sendAlongRoute(route_id, direction, message)   // used by the feature afterwards</code></pre>
+<p>A target that is the searcher's own key asks for a cycle, as TIP-2 needs. Nothing else changes.</p>
+<hr />
+<h2>Trust on every hop: the "pay" purpose</h2>
+<p>Friends agree on one <a href="glossary.html#trust-limit">trust limit</a> per currency, and the tally between them must stay within it in both directions. For friends X and Y with limit <code>L</code>, where <code>t</code> is what Y owes X:</p>
+<pre><code>capacity(X → Y) = L + t − reserved(X → Y)</code></pre>
+<p>That is how much more X can come to owe Y. Both friends compute the same number from their own sides, because their tallies mirror each other. <code>reserved</code> is credit already held by payments in flight in the same direction (<a href="tip-7-routed-payments.html">TIP-7</a> §In-flight reservations).</p>
+<p>A node passes a payment search on only if both of its edges can carry it: <code>capacity(previous → me)</code> and <code>capacity(me → next)</code> are at least the amount. TIP-7 explains why this check belongs to intermediaries and not to the payer or the payee. In short, every edge has an intermediary at one end or both, so every edge of a found route has been checked.</p>
+<p>The search checks capacity so that it only finds routes that can actually carry the payment. A route of friends is not enough. Nothing is reserved during the search, so the check is repeated when the payment is signed.</p>
+<hr />
+<h2>Version 1: flooding</h2>
+<h3>Messages</h3>
+<p>Both are ephemeral and travel only between friends, end-to-end encrypted like every peer message (<a href="spec-peer-communication.html">Peer communication</a>). They are never written to the ledger, and one that can't be delivered now is dropped.</p>
+<pre><code>route_search {
+  search_id    // random; each node handles a search once
+  algorithm    // "flood-1"
+  purpose      // "pay", "cancel", …
+  amount, currency
+  target       // SHA-256(salt ‖ target key): the target, blinded
+  salt         // random per search
+  legs_left    // legs still allowed after this one; 3-leg routes start at 2
+}
+
+route_found {
+  search_id
+  route_id     // random, made by the node that found the target
+  legs         // legs from the sender of this message to the target
+}</code></pre>
+<h3>What a node does</h3>
+<p>On a <code>route_search</code> from friend P:</p>
+<ol><li><strong>Seen it?</strong> If this <code>search_id</code> is in its short-lived cache, it drops it. Otherwise it remembers the search and that P sent it.</li><li><strong>Can it come in?</strong> The purpose's <code>canEnter(P)</code> must pass, or the node drops the search.</li><li><strong>Is the target a friend?</strong> The node hashes each friend's key with the salt. If one matches, that friend is online, and <code>canLeave(friend)</code> passes, it answers P with <code>route_found</code>, a new <code>route_id</code> and <code>legs: 1</code>. It remembers the route as P before it and the target after it.</li><li><strong>Otherwise, pass it on.</strong> If <code>legs_left &gt; 0</code>, it forwards the search, with <code>legs_left − 1</code>, to every online friend other than P for which <code>canLeave</code> passes.</li></ol>
+<p>On a <code>route_found</code> from friend F, the node remembers the route as P before it and F after it, then passes it to P with <code>legs + 1</code>. It passes on at most 3 routes per search.</p>
+<p>The searcher collects routes for a short window, until 1 second after the first reply or 5 seconds in all. It takes the one with the fewest legs, and the earliest of those. No reply means no route.</p>
+<p>Route state is kept in memory only, for about a minute (<code>route_id → { previous, next, purpose, amount, currency }</code>). A reload forgets it, which only means searching again. Route state also pins a route to <em>one device</em>. When a user has several devices online, each may receive the search, but only the device that answered knows the <code>route_id</code>, and the others ignore later messages for it.</p>
+<h3>Online only</h3>
+<p>Version 1 forwards only to friends who are online now, connected directly or present at a relay. That matches TIP-7 version 1, where every hop must be online to sign. Offline hops are <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</p>
+<h3>Size</h3>
+<p>A route has at most 3 legs (payer → B → C → payee), so a search is forwarded at most twice. With 20 friends each, that is a few hundred small messages, once, which is fine for a small network. The hop limit is a constant and can grow.</p>
+<hr />
+<h2>Who learns what</h2>
+<div class="table-scroll"><table><thead><tr><th>Who</th><th>Learns</th></tr></thead><tbody>
+<tr><td>The searcher</td><td>That a route exists and how many legs it has. Only the first hop's identity, a friend anyway.</td></tr>
+<tr><td>Any node the search reaches</td><td>That someone within a few hops, behind the friend who sent it, wants to move this amount. Not who, and not to whom.</td></tr>
+<tr><td>A friend of the target</td><td>That someone wants to move this amount to that friend. This is the one place the target leaks, and only to people who already know them.</td></tr>
+<tr><td>A node on the chosen route</td><td>Its two neighbours and the amount.</td></tr>
+</tbody></table></div>
+<p>The target is blinded by a salted hash, so only people who already hold the target's key can recognise it. The searcher's own key is not in the search at all.</p>
+<h3>Why the search carries no list of visited nodes</h3>
+<p>A search could carry the ids of everyone it has reached, so each node forwards only to friends not yet reached. That saves messages, but it tells every node reached who else was reached, a slice of the searcher's friendship graph handed to strangers. Salted hashes don't fix that, because anyone can test the keys they already know.</p>
+<p>The list isn't needed for correctness. Each node handles a search once (the <code>search_id</code> cache), which already stops loops and repeats. What the list saves is duplicate deliveries, and with routes of at most 3 legs there are few. If message counts ever matter, a Bloom filter of salted hashes is the place to start, with its leak weighed.</p>
+<h3>Probing trust limits</h3>
+<p>Searches for growing amounts would reveal how much trust lies along the edges near a node. Nodes therefore rate-limit searches per friend, and a search reaches only friends of friends.</p>
+<p><em>Later:</em> round the searched amount up to a coarse step, so that it says less.</p>
+<hr />
+<h2>Other purposes</h2>
+<ul><li><strong>"cancel"</strong> (TIP-2): an edge X → Y can carry a cancellation only where X already owes Y, and only up to that debt. The target is the searcher. TIP-2's own <code>loop_search</code> becomes this search. Its replies may carry the bottleneck amount, which TIP-2 needs and a payment search must not reveal.</li><li><strong>"trade"</strong> (TIP-12 phase 3): a converting hop's rule decides whether it can carry the search, and in which currency it passes it on.</li></ul>
+<hr />
+<h2>Later algorithms</h2>
+<p>None of these is in version 1. They are listed so that version 1's interfaces don't rule them out.</p>
+<ul><li><strong>Meeting in the middle (recipient-side advertisement).</strong> The payer tells the payee, over their direct channel (<a href="tip-7-routed-payments.html">TIP-7</a> §Payer and payee), that a payment is coming. Both search toward each other for half the hops each, and the searches stop where they meet. That needs about twice the square root of the messages a one-sided flood sends, and lets routes grow longer.</li><li><strong>Remembered routes.</strong> The payer remembers that the payee was reachable in 3 legs through Bob, and tries Bob first next time.</li><li><strong>A neighbourhood view.</strong> Each node keeps a partial view of the graph two or three hops out, refreshed on sync.</li><li><strong>A vector map on relays.</strong> Each user publishes to relays a short vector computed from their position in the friendship graph, such that the distance between two vectors estimates the number of hops between those people. A search then goes greedily to the friend whose vector is nearest the target's, instead of to every friend. Relays hold vectors, not friend lists, so no friendship is published, though vectors do reveal who is near whom. Computing the vectors needs a scheme such as landmarks or spanning trees. The idea as recorded here is confirmed; its details come later. Related work on credit networks: SilentWhispers (landmark routing, 2017) and SpeedyMurmurs (embedding-based routing, 2018).</li><li><strong>Choosing by more than length.</strong> Prefer routes whose legs reduce existing debt instead of adding new debt (<a href="tip-7-routed-payments.html">TIP-7</a>), or with the most spare capacity.</li></ul>
+<hr />
+<h2>Open questions</h2>
+<ol><li><strong>The search window.</strong> Are 1 second after the first reply and 5 seconds in all right for an online network?</li><li><strong>Rate limit</strong> for searches per friend.</li><li><strong>Maximum legs:</strong> 3 to start; 4 when meeting in the middle arrives?</li></ol>
+<hr />
+<h2>Implementation notes</h2>
+<ul><li><code>js/routing/index.js</code>: <code>findRoutes</code>, <code>registerPurpose</code>, route state and <code>sendAlongRoute</code>. <code>js/routing/flood.js</code>: the flood algorithm.</li><li>The <code>"pay"</code> purpose and its capacity rule are registered by TIP-7's code, next to the reservations they read.</li><li>New ephemeral message kinds <code>route_search</code> and <code>route_found</code> in <code>js/peer/messages.js</code>, handed to the routing module by <code>js/peer/handlers.js</code>. Not ledger entries, not in the outbox.</li><li>A node that predates this TIP ignores unknown message kinds, so it is simply never on a route.</li></ul>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

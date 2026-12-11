@@ -36,6 +36,7 @@
 <p><strong>Recommendation</strong>: implement with a configurable <code>max_hops</code> parameter (default 2 for 3-hop cycles). 4-hop can be enabled later by raising the limit.</p>
 <hr />
 <h2>Phase 1: Loop Discovery</h2>
+<p><em>Note (2026-12-11):</em> loop discovery is now the <code>"cancel"</code> purpose of <a href="tip-15-routing.html">TIP-15</a> routing, with the initiator as the target. That search carries no path and gives each node only its neighbours. The <code>loop_search</code> below, which lists the whole path, is the original draft; port it when this TIP is implemented.</p>
 <h3>Trigger</h3>
 <p>A node initiates a loop search when:</p>
 <ul><li>It records a new tally (the new debt might complete a loop).</li><li>It comes online and connects to a peer (background scan).</li></ul>
@@ -78,7 +79,7 @@
 <p><strong>C → A:</strong> C clips to its own edge: <code>M = min(running_min, Z)</code> where Z = C_owes_A. C returns the final amount:</p>
 <pre><code>{ path: [A,B,C], final_amount: M }</code></pre>
 <h3>Phase 2b — Signing (permanent)</h3>
-<p>Now that M is known, all participants sign the same canonical record. A creates it and passes it around the loop for sequential signing. The record, its signature list and its validation are the multi-party record shared with routed payments (<a href="tip-7-routed-payments.html">TIP-7</a> §Relationship to TIP-2), whichever lands first.</p>
+<p>Now that M is known, all participants sign the same canonical record. A creates it and passes it around the loop for sequential signing. TIP-7 has since replaced the shared multi-party record with <strong>conditional legs and a commit key</strong> (<a href="tip-7-routed-payments.html">TIP-7</a> §Relationship to TIP-2). Here, each creditor signs the reduction of its own claim, and A, the initiator, commits. Port this phase onto that primitive.</p>
 <p><strong>A → B → C:</strong> each adds their signature over <code>{path, cancel_amount: M}</code>.</p>
 <p>C, holding all three signatures, broadcasts the completed record to A and B.</p>
 <h3>Final cancellation record</h3>
