@@ -6,30 +6,31 @@ feels alive and gives users a quick sense of what kinds of things Tally is for.
 */
 
 const NOTE_PLACEHOLDERS = [
-  "for helping in renovation",
-  "for selling a pink bike",
-  "for paying the lunch",
-  "for babysitting",
-  "for covering the groceries",
-  "for the concert tickets",
-  "for fixing the car",
-  "for the weekend trip",
-  "for dog sitting",
-  "for lending the van",
-  "for the moving help",
-  "for seeling the teak table",
-  "for the taxi ride",
-  "for covering the bar tab",
-  "for the ski trip",
-  "for picking up from the airport",
-  "for the shared streaming subscription",
-  "for the birthday dinner",
-  "for fixing the fence",
-  "for the ferry tickets",
-  "for covering the rent",
-  "for the camping gear",
+  "helping in renovation",
+  "selling a pink bike",
+  "paying the lunch",
+  "babysitting",
+  "covering the groceries",
+  "the concert tickets",
+  "fixing the car",
+  "the weekend trip",
+  "dog sitting",
+  "lending the van",
+  "the moving help",
+  "seeling the teak table",
+  "the taxi ride",
+  "covering the bar tab",
+  "the ski trip",
+  "picking up from the airport",
+  "the shared streaming subscription",
+  "the birthday dinner",
+  "fixing the fence",
+  "the ferry tickets",
+  "covering the rent",
+  "the camping gear",
 ];
 
+// Without a leading "for": the form shows "for" before the note field.
 // Prefixed "e.g." so it reads as an example, not as text already entered.
 export const randomNotePlaceholder = () =>
   `e.g. ${NOTE_PLACEHOLDERS[Math.floor(Math.random() * NOTE_PLACEHOLDERS.length)]}`;

@@ -20,27 +20,29 @@
           <select class="form-select owes-sentence-select owes-sentence-select--debtor" data-bind="request-to"></select>
           <span class="form-label owes-sentence-verb">owes</span>
           <span class="owes-sentence-name owes-sentence-name--creditor" data-bind="request-preview-user-name">You</span>
+          <span class="owes-sentence-preview owes-sentence-preview--debtor" data-bind="request-preview-debtor-amount">−€0</span>
+          <span class="owes-sentence-preview owes-sentence-preview--creditor" data-bind="request-preview-creditor-amount">+€0</span>
+        </div>
+        <div class="amount-row">
           <input
-            class="form-input owes-sentence-amount"
+            class="form-input amount-row-amount"
             type="number"
             inputmode="decimal"
             min="0"
             step="1"
             placeholder="0"
+            aria-label="Amount"
             data-bind="request-amount"
           />
-          <span class="owes-sentence-currency">€</span>
-          <span class="owes-sentence-preview owes-sentence-preview--debtor" data-bind="request-preview-debtor-amount">−€0</span>
-          <span class="owes-sentence-preview owes-sentence-preview--creditor" data-bind="request-preview-creditor-amount">+€0</span>
-        </div>
-        <label class="form-field">
+          <span class="amount-row-currency">€</span>
+          <span class="form-label amount-row-for">for</span>
           <textarea
-            class="form-textarea"
+            class="form-textarea amount-row-note"
             rows="1"
-            placeholder="because"
+            aria-label="What it is for"
             data-bind="request-message"
           ></textarea>
-        </label>
+        </div>
         <div class="recurrence-field" data-slot="recurrence"></div>
         <button class="primary-button" type="button" data-bind="request-submit">
           <span class="primary-button-label">Request payment</span>
