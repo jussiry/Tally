@@ -235,6 +235,13 @@ const createSignalingServer = (server) => {
       if (ok) deliveredToAny = true;
     });
 
+    // An ephemeral envelope (routing, routed payments: TIP-15, TIP-7) matters
+    // only now. With no device of the recipient online it is dropped, not
+    // stored or pushed: delivered later it would be stale.
+    if (!deliveredToAny && envelope.ephemeral === true) {
+      return;
+    }
+
     if (!deliveredToAny) {
       storeEnvelopeForRecipient(recipientUserId, envelope);
       // No device of the recipient is online to receive over WebSocket — wake

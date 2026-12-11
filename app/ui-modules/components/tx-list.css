@@ -36,3 +36,20 @@
 .tx-note {
   color: var(--ink);
 }
+
+/* A routed payment's leg (TIP-7): muted, so it reads as passing through
+   rather than as something between the two of you. */
+.tx-list li.tx-item--routed {
+  background: #f6f5f2;
+  color: var(--muted);
+}
+
+.tx-list li.tx-item--routed .tx-amount,
+.tx-list li.tx-item--routed .tx-note {
+  opacity: 0.7;
+}
+
+.tx-routed-link {
+  color: inherit;
+  text-decoration: underline;
+}

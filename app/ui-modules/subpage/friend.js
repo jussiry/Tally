@@ -6,6 +6,8 @@ It also exposes navigation triggers to related subpages by wiring the trust tile
 A deactivated friendship (after a default) shows its records read-only as history, with the default notice on top, a way to suggest or answer reactivation, and a button to delete the history (commands/friendship-default.js).
 
 An incoming friend request shows only the request with its Accept and Reject buttons: the tally and trust cards and the records card are removed.
+
+Records of routed payments (TIP-7) are muted rows. The payer's and payee's say whom the payment went to or came from; an intermediary's links the friend on the other side, whose row has the opposite amount, so the two add up to zero. While a routed payment is in progress, the amount it holds shows under the tally.
 @category ui
 */
 
@@ -154,6 +156,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   const bodyEl = root.querySelector('[data-section="friend-body"]');
   const tallyLabelEl = root.querySelector('[data-bind="tally-label"]');
   const tallyAmountEl = root.querySelector('[data-bind="tally-amount"]');
+  const tallyHeldEl = root.querySelector('[data-bind="tally-held"]');
   const trustTitleEl = root.querySelector('[data-bind="trust-title"]');
   const trustAmountEl = root.querySelector('[data-bind="trust-amount"]');
   const trustButton = root.querySelector('[data-section="trust-limit"]');
@@ -350,6 +353,11 @@ export const bindFriendDetail = (root, data, friendId) => {
         friendshipStatus === FriendshipStatus.REJECTED ? "Rejected" : "Pending";
       tallyAmountEl.classList.remove("pos", "neg");
     }
+  }
+  if (tallyHeldEl) {
+    const held = Math.max(friend?.held_out || 0, friend?.held_in || 0);
+    tallyHeldEl.hidden = !(held > 0);
+    tallyHeldEl.textContent = held > 0 ? `${formatAmount(held, HOME_CURRENCY)} held for a payment in progress` : "";
   }
 
   const acceptButton = root.querySelector('[data-action="accept-friend"]');
@@ -587,6 +595,37 @@ export const bindFriendDetail = (root, data, friendId) => {
     return;
   }
 
+  const routedNoteTemplate = root.querySelector('[data-template="tx-routed-note"]');
+  const friendNameOf = (id) =>
+    (data?.friends || []).find((candidate) => candidate.person_id === id)?.person_name || "a friend";
+  // "Paid to Dave via friends — lamp", or for an intermediary
+  // "Passed on to Carol", linking Carol's page.
+  const renderRoutedNote = (tx) => {
+    const node = routedNoteTemplate.content.firstElementChild.cloneNode(true);
+    const textEl = node.querySelector('[data-bind="routed-text"]');
+    const linkEl = node.querySelector('[data-bind="routed-link"]');
+    const extraEl = node.querySelector('[data-bind="routed-note"]');
+    const { role, name, note, other_friend_id: otherId } = tx.routed;
+    if (role === "intermediary") {
+      // A positive amount here means this friend now owes you: the payment
+      // came in from them and went on to the other friend.
+      textEl.textContent = tx.amount >= 0 ? "Passed on to " : "Passed on from ";
+      if (otherId) {
+        linkEl.hidden = false;
+        linkEl.href = `#friend/${otherId}`;
+        linkEl.textContent = friendNameOf(otherId);
+      } else {
+        textEl.textContent += "another friend";
+      }
+      extraEl.textContent = "";
+    } else {
+      const who = name || "someone";
+      textEl.textContent = role === "payer" ? `Paid to ${who} via friends` : `Paid by ${who} via friends`;
+      extraEl.textContent = note ? ` — ${note}` : "";
+    }
+    return node;
+  };
+
   initInfiniteList(listEl, transactions, (tx) => {
     const txNode = txTemplate.content.firstElementChild.cloneNode(true);
     const dateEl = txNode.querySelector('[data-bind="date"]');
@@ -595,9 +634,14 @@ export const bindFriendDetail = (root, data, friendId) => {
     const isNewTransaction = tx?.id && !lastViewedTransactionIds.has(tx.id);
 
     txNode.classList.toggle("tx-item--new", Boolean(isNewTransaction));
+    txNode.classList.toggle("tx-item--routed", Boolean(tx.routed));
     if (dateEl) dateEl.textContent = formatDate(tx.date);
     if (amountTxEl) setAmount(amountTxEl, tx.amount, tx.currency, "signed");
-    if (noteEl) noteEl.textContent = tx.note;
+    if (noteEl && tx.routed && routedNoteTemplate) {
+      noteEl.replaceWith(renderRoutedNote(tx));
+    } else if (noteEl) {
+      noteEl.textContent = tx.note;
+    }
     return txNode;
   });
 };

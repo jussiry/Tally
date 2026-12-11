@@ -5,6 +5,10 @@ Each ledger entry is a peer message that either the user sent or received;
 the formatter below turns it into a presentation string based on its type.
 Formatting lives here (not in the data layer) so the ledger stays transport-
 focused while this module owns display concerns.
+
+Two of this device's own logs sit among the ledger events by time: errors
+(js/ui/error-report.js) in red, and routed payments that failed or committed
+late (js/routed/log.js) in grey, each with the payment's id and stage on tap.
 @category ui
 */
 
@@ -18,6 +22,7 @@ import { initInfiniteList } from "../../js/ui/infinite-list.js";
 import { getOsNotifyTypes } from "../../js/notify/notification-policy.js";
 import { MessageType } from "../../js/peer/messages.js";
 import { getErrorLog } from "../../js/ui/error-report.js";
+import { getRoutedLog } from "../../js/routed/log.js";
 import { describeSchedule } from "../../js/recurring.js";
 import { formatAmount } from "../../js/money.js";
 import { readAmount, readLimit, readTallies, upcastPayload } from "../../js/record-versions.js";
@@ -132,6 +137,20 @@ const formatLedgerEntry = (entry, myId, namesById, context = {}) => {
     }
     case MessageType.HISTORY_DELETED:
       return "You deleted your history with a deactivated friend";
+    case MessageType.ROUTED_LEG: {
+      // One leg of a routed payment (TIP-7): the debtor signed it.
+      const amount = formatMoney(readAmount(payload));
+      return isOutgoing
+        ? `Routed payment: you came to owe ${peerName} ${amount}`
+        : `Routed payment: ${peerName} came to owe you ${amount}`;
+    }
+    case MessageType.ROUTED_PAYMENT: {
+      const amount = formatMoney(readAmount(payload));
+      const note = payload.note ? ` for "${payload.note}"` : "";
+      return isOutgoing
+        ? `You paid ${payload.payee_name || "someone"} ${amount} via friends${note}`
+        : `${payload.payer_name || "Someone"} paid you ${amount} via friends${note}`;
+    }
     case MessageType.NAME_CHANGED: {
       const newName = payload.name || "";
       if (isOutgoing) {
@@ -206,8 +225,10 @@ export const bindLogs = (root, data) => {
   // This device's errors (js/ui/error-report.js) sit among the ledger events,
   // newest first like the ledger, shown in red.
   const ERROR_TYPE = "local_error";
+  const ROUTED_TYPE = "local_routed";
   const errors = getErrorLog().map((error) => ({ ...error, type: ERROR_TYPE }));
-  const rows = [...entries, ...errors].sort((a, b) =>
+  const routedEvents = getRoutedLog().map((event) => ({ ...event, type: ROUTED_TYPE }));
+  const rows = [...entries, ...errors, ...routedEvents].sort((a, b) =>
     a.timestamp < b.timestamp ? 1 : a.timestamp > b.timestamp ? -1 : 0
   );
 
@@ -240,6 +261,15 @@ export const bindLogs = (root, data) => {
           detailEl.textContent = entry.detail;
           textEl.appendChild(detailEl);
         }
+      }
+    } else if (entry.type === ROUTED_TYPE) {
+      node.classList.add("log-item--routed");
+      if (textEl) {
+        textEl.textContent = entry.text;
+        const detailEl = document.createElement("span");
+        detailEl.className = "log-detail";
+        detailEl.textContent = `${entry.payment_id} · ${entry.role} · ${entry.stage} · ${entry.reason}`;
+        textEl.appendChild(detailEl);
       }
     } else if (textEl) {
       textEl.innerHTML = formatMarkdownish(

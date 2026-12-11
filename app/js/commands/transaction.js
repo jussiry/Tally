@@ -1,7 +1,11 @@
 /*
-IOU transaction command. Records that the user has signed a tally toward a
-friend (a "sent IOU") and propagates the transaction to the peer. The tally
-itself is derived from the ledger (ledger.ts getFriendBalances).
+IOU transaction commands. createTransaction records that the user has signed
+a tally toward a friend (a "sent IOU") and propagates the transaction to the
+peer. The tally itself is derived from the ledger (ledger.ts getFriendBalances).
+
+Paying someone who isn't a friend goes through a route of friends (TIP-7):
+findRoutedPaymentRoute asks for one, and createRoutedPayment pays along it.
+The payment itself runs in js/routed/payments.js.
 
 State is mutated via routeOutboundEntry so the same logic runs whether the
 transaction was created on this device or received via self-mesh sync.
@@ -21,6 +25,7 @@ import { queuePeerMessage } from "../peer/outbox.js";
 import { getDisplayName, getFriend } from "../friends-helpers.js";
 import { appendLedgerEntryFromMessage } from "../ledger.js";
 import { routeOutboundEntry } from "../peer/handlers.js";
+import { findPaymentRoute, startRoutedPayment } from "../routed/payments.js";
 
 /** `amount` is a decimal amount as typed, in the home currency. */
 export const createTransaction = async ({ friendId, amount, message }) => {
@@ -64,4 +69,26 @@ export const createTransaction = async ({ friendId, amount, message }) => {
   routeOutboundEntry(state, txMsg);
 
   return persistAndBuildView(state);
+};
+
+/**
+ * A route of friends to `payeeId` with enough trust for `amount` (a decimal
+ * amount as typed, in the home currency): `{ route_id, first_hop, legs }`,
+ * or null.
+ */
+export const findRoutedPaymentRoute = async ({ payeeId, payeeName = "", amount }) => {
+  const minor = toMinor(amount, HOME_CURRENCY);
+  if (!asTrimmedString(payeeId) || !(minor > 0)) return null;
+  return findPaymentRoute({ payeeId, payeeName, amount: minor, currency: HOME_CURRENCY });
+};
+
+/**
+ * Pay `payeeId` along `route` (from findRoutedPaymentRoute). Resolves to
+ * `{ id }` once the proposal is on its way, or `{ error }`; progress comes
+ * through subscribeRoutedPayments (js/routed/payments.js).
+ */
+export const createRoutedPayment = async ({ payeeId, payeeName = "", amount, note = "", route }) => {
+  const minor = toMinor(amount, HOME_CURRENCY);
+  if (!asTrimmedString(payeeId) || !(minor > 0) || !route) return { error: "invalid" };
+  return startRoutedPayment({ payeeId, payeeName, amount: minor, currency: HOME_CURRENCY, note, route });
 };

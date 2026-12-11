@@ -71,6 +71,11 @@ const BUILT_IN_SCENARIOS = {
     "scenarios",
     "link-request.cjs"
   ),
+  "routed-payment": path.join(
+    __dirname,
+    "scenarios",
+    "routed-payment.cjs"
+  ),
 };
 
 const parseArgs = (argv) => {

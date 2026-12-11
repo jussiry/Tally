@@ -23,6 +23,7 @@ import {
   getOpenReactivationRequests,
 } from "../ledger.js";
 import { getActiveRecurringPayments, getUnpaidOccurrences } from "../recurring.js";
+import { Direction, getHeld } from "../routed/reservations.js";
 
 export const buildView = (state) => {
   const user = state.user;
@@ -48,6 +49,10 @@ export const buildView = (state) => {
       // The home currency's figures, which is all the Part 1 UI shows.
       tally: tallies[HOME_CURRENCY] ?? 0,
       trust_limit: getTrustLimit(friend, HOME_CURRENCY),
+      // Held for routed payments still in progress (TIP-7), home currency:
+      // `held_out` toward this friend, `held_in` from them.
+      held_out: getHeld(state, friend.person_id, Direction.OUT, HOME_CURRENCY),
+      held_in: getHeld(state, friend.person_id, Direction.IN, HOME_CURRENCY),
       pending_trust_limit: getPendingTrustLimit(friend, HOME_CURRENCY),
       // Only an accepted friend can be asked to pay or answer a request.
       pending_payment_requests: isAcceptedFriendshipStatus(friend.friendship_status)
@@ -88,8 +93,10 @@ export const buildView = (state) => {
   }, 0);
   const totalTally = friendsOweTotal - youOweTotal;
 
+  // What could still leave through each friend, less what routed payments
+  // in progress already hold toward them.
   const availableTrust = acceptedFriends.reduce((sum, friend) => {
-    return sum + Math.max(friend.trust_limit + friend.tally, 0);
+    return sum + Math.max(friend.trust_limit + friend.tally - friend.held_out, 0);
   }, 0);
 
   // Relay list: the main relay (current host) is always first and undeletable.

@@ -64,11 +64,13 @@ Longer routes work the same way:
   Each hop passes an IOU of equal value to the next.</code></pre>
 
     <p>
-      This is the feature the whole design points at, and it is
-      <strong>not implemented yet</strong> — it is the largest outstanding piece
-      of the project. The commit mechanism that makes a routed payment all-or-nothing is
-      being worked out in
-      <a href="tip-7-routed-payments.html">TIP-7</a>.
+      This is the feature the whole design points at. Its first version, with
+      every friend on the route online, is in the app: a one-time commit key
+      that only the payer holds makes each payment all-or-nothing, and routing
+      finds the friends with enough trust without anyone publishing their
+      friendships. See <a href="tip-7-routed-payments.html">TIP-7</a> and
+      <a href="tip-15-routing.html">TIP-15</a>; friends who are offline are
+      <a href="tip-9-offline-intermediaries.html">TIP-9</a>.
     </p>
 
     <h2>Why it's built the way it is</h2>

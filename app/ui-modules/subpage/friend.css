@@ -57,6 +57,13 @@
   width: 100%;
 }
 
+/* Held for a routed payment in progress (TIP-7). */
+.friend-stat-held {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
 .friend-stat-value--small {
   gap: 6px;
 }

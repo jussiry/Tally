@@ -82,6 +82,15 @@
   color: oklch(42% 0.17 27);
 }
 
+/* A routed payment that failed or committed late (js/routed/log.js). */
+.log-item--routed {
+  box-shadow: inset 3px 0 0 var(--muted), var(--surface-shadow);
+}
+
+.log-item--routed .log-text {
+  color: var(--muted);
+}
+
 .log-detail {
   display: none;
 }

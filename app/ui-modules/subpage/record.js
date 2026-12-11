@@ -4,6 +4,8 @@ This module binds the record-tally subpage form. It populates selectable friends
 Only accepted friendships can be used for transactions, so the binder also owns the empty states shown when the user has no friends yet or only pending friendships.
 
 The submit button label names the chosen friend. Opened from a friend page (`#record/<friendId>`) that friend is preselected; opened from the Tally page the select starts on "Choose friend…" and the submit stays disabled until a friend and a positive amount are given (see `bindFriendSelect`).
+
+Someone who isn't a friend can be paid through a route of friends (TIP-7): scanning their QR code, or opening `#record/<their key>`, adds them to the select as "Dave (via friends)" and switches the page to routed mode (record-routed.js).
 @category ui
 */
 
@@ -13,6 +15,10 @@ import { parseIouUri } from "../../js/utils/qr-uri.js";
 import { bindFriendSelect, bindOwesPreview } from "../components/owes-sentence.js";
 import { randomNotePlaceholder } from "../../js/utils/note-placeholders.js";
 import { mountRecurrenceField } from "../components/recurrence-field.js";
+import { bindRoutedPayment, getRoutedPageState } from "./record-routed.js";
+
+// A key that could be someone to pay through a route: not a friend's, but a key.
+const looksLikeKey = (value) => typeof value === "string" && /^npub1[02-9ac-hj-np-z]{20,}$/.test(value);
 
 
 const renderEmptyState = (contentEl, allFriends) => {
@@ -75,6 +81,7 @@ export const bindRecord = (root, data, friendId) => {
   }
 
   const allFriends = Array.isArray(data?.friends) ? data.friends : [];
+  /** @type {any[]} */
   const acceptedFriends = allFriends
     .filter((friend) => isAcceptedFriendshipStatus(friend.friendship_status))
     .sort((leftFriend, rightFriend) => {
@@ -96,10 +103,74 @@ export const bindRecord = (root, data, friendId) => {
 
   const getFirstName = (fullName) => fullName.split(/\s+/)[0] || fullName;
 
+  // Routed mode: the selected person is someone to pay through friends.
+  const recurrenceSlotEl = root.querySelector('[data-slot="recurrence"]');
+  const statusEl = root.querySelector('[data-bind="routed-status"]');
+  let routedPayee = null;
+  // Someone to pay through friends: a key that is neither a friend's nor this user's own.
+  const isRoutedPayeeKey = (id) =>
+    looksLikeKey(id) && id !== data?.you?.id && !acceptedFriends.some((friend) => friend.person_id === id);
+  const addRoutedPayee = ({ id, name }) => {
+    if (!isRoutedPayeeKey(id)) return false;
+    const payeeName = name || "This person";
+    const existing = acceptedFriends.find((friend) => friend.routed);
+    if (existing) {
+      Array.from(selectEl?.options || [])
+        .filter((option) => option.value === existing.person_id)
+        .forEach((option) => option.remove());
+      existing.person_id = id;
+      existing.person_name = `${payeeName} (via friends)`;
+      existing.payee_name = payeeName;
+    } else {
+      acceptedFriends.push({ person_id: id, person_name: `${payeeName} (via friends)`, payee_name: payeeName, routed: true });
+    }
+    if (selectEl) {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = `${payeeName} (via friends)`;
+      selectEl.appendChild(option);
+    }
+    return true;
+  };
+  // A redraw of the page while paying someone through friends: carry on
+  // (record-routed.js keeps what is under way).
+  const resumed = getRoutedPageState(friendId);
+  const routedId = looksLikeKey(friendId) ? friendId : resumed?.id || "";
+  if (routedId && isRoutedPayeeKey(routedId)) {
+    // A pending friend still has a name; anyone else is "This person".
+    const knownName =
+      resumed?.name || allFriends.find((friend) => friend.person_id === routedId)?.person_name || "This person";
+    acceptedFriends.push({
+      person_id: routedId,
+      person_name: `${knownName} (via friends)`,
+      payee_name: knownName,
+      routed: true,
+    });
+  }
+  if (resumed) {
+    if (amountEl) amountEl.value = resumed.amount;
+    if (messageEl) messageEl.value = resumed.note;
+  }
+  const friendNameById = (id) =>
+    allFriends.find((friend) => friend.person_id === id)?.person_name || "a friend";
+  const routed = bindRoutedPayment({
+    submitEl,
+    submitLabelEl,
+    statusEl,
+    amountEl,
+    messageEl,
+    getPayee: () => (routedPayee ? { id: routedPayee.person_id, name: routedPayee.payee_name } : null),
+    friendName: friendNameById,
+  });
+
   let isRecurring = false;
   let currentName = "";
   const updateSubmitLabel = (name = currentName) => {
     currentName = name;
+    if (routedPayee) {
+      routed.select();
+      return;
+    }
     const who = name ? getFirstName(name) : "friend";
     if (submitLabelEl)
       submitLabelEl.textContent = isRecurring ? `Set up payments to ${who}` : `Sign and send to ${who}`;
@@ -113,6 +184,21 @@ export const bindRecord = (root, data, friendId) => {
 
   const updateExplainer = (name) => {
     if (!explainerEl) return;
+    if (routedPayee) {
+      // The name came from a QR code, so it goes in as text, never as markup.
+      const payee = getFirstName(routedPayee.payee_name);
+      const lead = document.createElement("strong");
+      lead.textContent = `${payee} isn't your friend, so the payment goes through friends.`;
+      const first = document.createElement("p");
+      first.append(
+        lead,
+        ` You sign a record to the first friend on the route, each friend passes it on within the trust they have agreed, and the last one signs a record to ${payee}. Nobody on the way ends up paying anything themselves.`
+      );
+      const second = document.createElement("p");
+      second.textContent = `The friends in between see only their two neighbours and the amount. Only ${payee} sees who paid and what for.`;
+      explainerEl.replaceChildren(first, second);
+      return;
+    }
     const friendName = name ? getFirstName(name) : "your friend";
     explainerEl.innerHTML = `
       <p>In Tally, <strong>instead of sending official euros you sign a record saying you owe euros</strong>. Later ${friendName} can use the value of this record to buy things from you — or from someone else through you, as the payment can flow from friend to friend.</p>
@@ -123,11 +209,15 @@ export const bindRecord = (root, data, friendId) => {
   bindFriendSelect({
     selectEl,
     friends: acceptedFriends,
-    friendId,
+    friendId: resumed && !friendId ? resumed.id : friendId,
     amountEl,
     submitEl,
     onChange: (friend) => {
-      const name = friend?.person_name || friend?.person_id;
+      routedPayee = friend?.routed ? friend : null;
+      // A routed payment is one-off: no schedule.
+      if (recurrenceSlotEl) recurrenceSlotEl.hidden = Boolean(routedPayee);
+      if (!routedPayee && statusEl) statusEl.hidden = true;
+      const name = friend?.routed ? friend.payee_name : friend?.person_name || friend?.person_id;
       currentFriendName = name || "your friend";
       updateExplainer(name);
       updateSubmitLabel(name);
@@ -172,31 +262,22 @@ export const bindRecord = (root, data, friendId) => {
       (friend) => friend.person_id === parsed.key
     );
 
-    if (matchedFriend) {
-      // Fill form fields
-      if (selectEl) selectEl.value = matchedFriend.person_id;
-      if (parsed.amount && amountEl) {
-        amountEl.value = parsed.amount;
-        amountEl.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      if (parsed.note && messageEl) {
-        messageEl.value = parsed.note;
-        messageEl.dispatchEvent(new Event("input", { bubbles: true }));
-      }
-      if (selectEl) selectEl.dispatchEvent(new Event("change", { bubbles: true }));
-    } else {
-      // Not a friend — prompt to add them
-      const shouldAdd = window.confirm(
-        "This person is not your friend yet. Would you like to add them?"
-      );
-      if (shouldAdd) {
-        void stopScanner();
-        window.location.hash = `add-friend`;
-        // Pre-fill the friend key after navigation
-        window.__prefillFriendKey = parsed.key;
-        return;
-      }
+    // Not a friend: pay them through friends (routed mode).
+    const payeeId = matchedFriend ? matchedFriend.person_id : parsed.key;
+    if (!matchedFriend && !addRoutedPayee({ id: parsed.key, name: parsed.name || "" })) {
+      void stopScanner();
+      return;
     }
+    if (selectEl) selectEl.value = payeeId;
+    if (parsed.amount && amountEl) {
+      amountEl.value = parsed.amount;
+      amountEl.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (parsed.note && messageEl) {
+      messageEl.value = parsed.note;
+      messageEl.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+    if (selectEl) selectEl.dispatchEvent(new Event("change", { bubbles: true }));
 
     void stopScanner();
   };
@@ -233,6 +314,7 @@ export const bindRecord = (root, data, friendId) => {
   const observer = new MutationObserver(() => {
     if (!root.isConnected) {
       void stopScanner();
+      routed.destroy();
       observer.disconnect();
     }
   });
@@ -243,11 +325,13 @@ export const bindRecord = (root, data, friendId) => {
     getPayload: () => {
       const amount = amountEl ? parseFloat(amountEl.value) : NaN;
       const message = messageEl ? messageEl.value : "";
+      // A routed payment is sent by record-routed.js; the page's own submit
+      // handler sees no friend and does nothing.
       return {
-        friendId: selectEl?.value || "",
+        friendId: routedPayee ? "" : selectEl?.value || "",
         amount,
         message,
-        schedule: recurrence.getSchedule(),
+        schedule: routedPayee ? null : recurrence.getSchedule(),
       };
     },
   };

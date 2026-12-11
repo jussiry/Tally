@@ -136,16 +136,17 @@
         in version 1 records); stored per currency as <code>trust_limits</code>.
         "Trust limit" is the UI and everyday term.</dd>
 
-      <dt id="available-trust" data-files="js/utils/friendships.js js/friends-helpers.js"><a class="term-self" href="#available-trust">Available trust</a></dt>
+      <dt id="available-trust" data-files="js/ui/view-model.js js/routed/reservations.js"><a class="term-self" href="#available-trust">Available trust</a></dt>
       <dd>A friend's <a href="#trust-limit">trust limit</a> plus what they
         owe you: how much more you could come to owe them through
         <a href="#routed-payment">routed payments</a>. E.g. a 50 € limit with
         Bob already owing you 30 € gives you 80 € of available trust, and Bob
         20 € toward you. Never negative. Summed over friends, it is the most
-        you can send through routes. Payments in flight are subtracted
+        you can send through routes. What payments in progress hold toward a
+        friend is subtracted
         (<a href="tip-7-routed-payments.html">TIP-7</a>).</dd>
 
-      <dt id="routed-payment"><a class="term-self" href="#routed-payment">Routed payment, Current</a></dt>
+      <dt id="routed-payment" data-files="js/routed/payments.js js/routed/core.js ui-modules/subpage/record-routed.js"><a class="term-self" href="#routed-payment">Routed payment, Current</a></dt>
       <dd>A payment to someone you are not friends with, made of ordinary
         <a href="#transaction">IOUs</a> passed along a
         <a href="#payment-route">route</a> of friends: Alice owes Bob, Bob owes
@@ -154,8 +155,9 @@
         owe more. No leg binds until the payer signs with the
         <a href="#commit-key">commit key</a>, so the payer signs last.
         Intermediaries sign automatically within their
-        <a href="#trust-limit">trust limits</a>. Not implemented
-        yet; see <a href="tip-7-routed-payments.html">TIP-7</a>. The website
+        <a href="#trust-limit">trust limits</a>. Version 1, with every
+        hop online, is in the app; see
+        <a href="tip-7-routed-payments.html">TIP-7</a>. The website
         calls one a <em>current</em> (currency flowing friend to friend); the
         app says payments <em>flow friend to friend</em>. Formerly "chained
         transaction".</dd>
@@ -171,7 +173,7 @@
         <a href="#routing">routing</a>. Not the UI
         <a href="#route">route</a>. Formerly "chain".</dd>
 
-      <dt id="routing"><a class="term-self" href="#routing">Routing, route search</a></dt>
+      <dt id="routing" data-files="js/routing/index.js js/routing/flood.js"><a class="term-self" href="#routing">Routing, route search</a></dt>
       <dd>Finding a <a href="#payment-route">route</a> with enough trust on
         every hop, without anyone publishing their friendships. A separate
         module, used by routed payments, circular cancellation and trading.

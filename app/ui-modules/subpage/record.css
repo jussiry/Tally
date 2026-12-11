@@ -58,3 +58,19 @@
   cursor: pointer;
   padding: 8px 20px;
 }
+
+/* Routed mode (record-routed.js): where a payment through friends stands. */
+.routed-status {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.routed-status[data-variant="success"] {
+  color: var(--ok);
+}
+
+.routed-status[data-variant="error"] {
+  color: var(--danger);
+}

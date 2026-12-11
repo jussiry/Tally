@@ -5,6 +5,11 @@
   gap: var(--payment-form-gap, 18px);
 }
 
+/* Hidden for a payment through friends, which is always one-off. */
+.recurrence-field[hidden] {
+  display: none;
+}
+
 .recurrence-mode {
   display: flex;
   justify-content: center;

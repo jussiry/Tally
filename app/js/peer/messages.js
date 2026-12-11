@@ -34,6 +34,22 @@ export const MessageType = Object.freeze({
   LINK_PAYMENT: "link_payment",
   // Which events the author wants as OS notifications; see notify/notification-policy.js.
   NOTIFICATION_PREFS: "notification_prefs",
+  // Routed payments (TIP-7): a leg between two friends on a route, and the
+  // record between payer and payee. Both are ledger records.
+  ROUTED_LEG: "routed_leg",
+  ROUTED_PAYMENT: "routed_payment",
+  // Routing (TIP-15) and routed-payment messages: ephemeral, never ledger
+  // entries. routed_commit and routed_cancel also go through the outbox when a
+  // node passes them on, so they survive a dropped connection.
+  ROUTE_SEARCH: "route_search",
+  ROUTE_FOUND: "route_found",
+  ROUTED_PROPOSE: "routed_propose",
+  ROUTED_DECLINE: "routed_decline",
+  ROUTED_READY: "routed_ready",
+  ROUTED_COMMIT: "routed_commit",
+  ROUTED_CANCEL: "routed_cancel",
+  ROUTED_STATUS: "routed_status",
+  ROUTED_RECEIVED: "routed_received",
   PING: "ping",
   PONG: "pong",
   RECEIVED: "received",
@@ -58,6 +74,18 @@ const NON_DURABLE_PEER_MESSAGE_TYPES = new Set([
   MessageType.RECEIVED,
   MessageType.SYNC_HELLO,
   MessageType.SYNC_DATA,
+  // Routing and routed-payment messages carry their own proofs where they
+  // need one (a signed leg, a commit-key signature), so the transport adds
+  // no authorship proof to them.
+  MessageType.ROUTE_SEARCH,
+  MessageType.ROUTE_FOUND,
+  MessageType.ROUTED_PROPOSE,
+  MessageType.ROUTED_DECLINE,
+  MessageType.ROUTED_READY,
+  MessageType.ROUTED_COMMIT,
+  MessageType.ROUTED_CANCEL,
+  MessageType.ROUTED_STATUS,
+  MessageType.ROUTED_RECEIVED,
 ]);
 
 export const isDurablePeerMessageType = (type) =>

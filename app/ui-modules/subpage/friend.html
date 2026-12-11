@@ -5,6 +5,7 @@
       <div class="friend-stat-value">
         <span class="friend-stat-amount" data-bind="tally-amount">+€0.00</span>
       </div>
+      <div class="friend-stat-held" data-bind="tally-held" hidden></div>
     </div>
     <button class="friend-stat friend-stat--trust surface-box" type="button" data-section="trust-limit">
       <div class="friend-stat-label" data-bind="trust-title">Trust limit</div>
@@ -109,6 +110,14 @@
     <strong class="tx-amount" data-bind="amount"></strong>
     <span class="tx-note" data-bind="note"></span>
   </li>
+</template>
+
+<template data-template="tx-routed-note">
+  <span class="tx-note tx-note--routed">
+    <span data-bind="routed-text"></span>
+    <a class="tx-routed-link" data-bind="routed-link" hidden></a>
+    <span class="tx-routed-note" data-bind="routed-note"></span>
+  </span>
 </template>
 
 <template data-template="recurring-payment">

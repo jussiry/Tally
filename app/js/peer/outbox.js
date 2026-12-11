@@ -14,7 +14,7 @@ ledger — so recovering peers can verify authorship offline.
 
 import { HOME_CURRENCY, limitPayload } from "../money.js";
 import { createPeerMessageModel } from "../models/data-model.js";
-import { MessageType } from "./messages.js";
+import { MessageType, isDurablePeerMessageType } from "./messages.js";
 import { signTallyMessage } from "./authorship.js";
 import { createKeyProviderFromState } from "../crypto/key-provider.js";
 import { asTrimmedString, createId, hasUser } from "../state-utils.js";
@@ -60,7 +60,8 @@ export const queuePeerMessage = async (state, { toUserId, type, payload = {} } =
   // Durable messages get a Tally authorship proof at queue time, so the proof
   // travels with the message through retries, persists across reloads, and is
   // mirrored into the ledger for offline verification by recovering peers.
-  const keyProvider = createKeyProviderFromState(state);
+  // Transport-only types (a routed commit passed on) carry no proof.
+  const keyProvider = isDurablePeerMessageType(type) ? createKeyProviderFromState(state) : null;
   let authorship = null;
   if (keyProvider) {
     try {

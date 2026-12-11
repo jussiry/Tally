@@ -3,7 +3,10 @@ Encodes and decodes URI strings for QR code payloads.
 
 Formats:
   iou://friend?key=npub1...&name=Alice&relay=wss://relay1.com&relay=wss://relay2.com
-  iou://pay?key=npub1...&amount=50&note=lunch
+  iou://pay?key=npub1...&amount=50&note=lunch&name=Dave
+
+A `pay` code's name lets a payer who isn't the payee's friend see whom a
+routed payment (TIP-7) goes to.
 
 The `friend` URI embeds the user's display name and relay URLs so a scanner
 can show a human-readable name for the pending request and, in a future step,
@@ -23,10 +26,17 @@ export const encodeAddFriendUri = (npub, { name, relays = [] } = {}) => {
   return `iou://friend?${params}`;
 };
 
-export const encodePayUri = (npub, amount, note) => {
+/**
+ * @param {string} npub
+ * @param {number | null} amount
+ * @param {string | null} note
+ * @param {{ name?: string }} [options]
+ */
+export const encodePayUri = (npub, amount, note, { name } = {}) => {
   const params = new URLSearchParams({ key: npub });
   if (amount) params.set("amount", String(amount));
   if (note) params.set("note", note);
+  if (name) params.set("name", name);
   return `iou://pay?${params}`;
 };
 
@@ -57,6 +67,8 @@ export const parseIouUri = (text) => {
       if (amount) result.amount = parseFloat(amount);
       const note = url.searchParams.get("note");
       if (note) result.note = note;
+      const name = url.searchParams.get("name");
+      if (name) result.name = name;
     }
 
     return result;

@@ -154,6 +154,7 @@ const bindQrCode = (root, data) => {
       userPublicKey,
       Number.isFinite(amount) && amount > 0 ? amount : null,
       note || null,
+      { name: data?.you?.name || "" },
     );
 
     qrEl.innerHTML = "";

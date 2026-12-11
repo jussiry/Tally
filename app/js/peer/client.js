@@ -33,6 +33,14 @@ envelopes through the relay, which delivers them to the user's other online
 devices. The pseudo peer key `SELF_RELAY_PEER_KEY` stands for that path in
 the sync code, so hello/data handling is shared with the direct channel.
 
+**Ephemeral messages.** Routing (TIP-15) and routed payments (TIP-7) send
+messages that matter only now: `sendEphemeral` delivers one over an open
+data channel, else through the relays marked `ephemeral` so a relay drops it
+rather than keep it for an offline recipient. They never enter the outbox
+(except a routed commit or cancel passed on, which routed/payments.js queues
+there itself). This is also how a payer and payee who aren't friends reach
+each other: a relay delivers an envelope to any key.
+
 Application-level peer messages travel inside encrypted envelopes wrapped
 here so the WebRTC channel and the signaling server's fallback queue see
 only ciphertext. Transport-only messages (ping/pong/receipts) keep flowing
@@ -81,7 +89,20 @@ import {
   addServerPresentPeer,
   removeServerPresentPeer,
   clearServerPresentPeers,
+  getServerPresentPeerIds,
 } from "./status.js";
+import {
+  handleRoutingMessage,
+  isRoutingMessageType,
+  setRoutingTransport,
+} from "../routing/index.js";
+import {
+  applySyncedRoutedEntries,
+  handleRoutedMessage,
+  isRoutedMessageType,
+  isRoutedRecordType,
+  resumeRoutedPayments,
+} from "../routed/payments.js";
 
 const SCOPE_FRIEND = "friend";
 const SCOPE_SELF = "self";
@@ -128,6 +149,9 @@ const logRealtimeEvent = (message) => {
 
 const createRealtimeClient = () => {
   let currentSnapshot = null;
+  // Set by destroy(). A handler still running then must not reopen what
+  // destroy closed: syncRealtimeState would reconnect every relay.
+  let destroyed = false;
   // Tracks envelope ids already pushed to the server queue this WebSocket session.
   // Reset whenever the WebSocket re-registers so a server restart causes
   // outbox messages to be re-queued instead of stranded.
@@ -281,7 +305,15 @@ const createRealtimeClient = () => {
     // name_changed entry created at account creation. They go to the ledger
     // but are not routed through the inbound message handler.
     const selfAddressed = [];
+    // Routed legs and endpoint records (TIP-7) have their own path: a leg
+    // arrives only binding, and may complete a payment still in flight here.
+    const routedEntries = [];
     for (const entry of entries) {
+      if (isRoutedRecordType(entry?.type)) {
+        routedEntries.push(entry);
+        if (entry?.id) broadcastedLedgerIds.add(entry.id);
+        continue;
+      }
       // Every synced entry must carry a valid authorship proof by its claimed
       // `from_user_id`. This check applies to self-sync too — the signing key
       // is the same for both devices (both hold the user's private key), so
@@ -353,6 +385,9 @@ const createRealtimeClient = () => {
         if (entry?.id) broadcastedLedgerIds.add(entry.id);
       });
       await addLedgerEntries(selfAddressed);
+    }
+    if (routedEntries.length > 0) {
+      await applySyncedRoutedEntries(routedEntries, scope === SCOPE_FRIEND ? peerUserId : null);
     }
 
     // After the ledger has been updated, scan it for the most recent
@@ -609,6 +644,45 @@ const createRealtimeClient = () => {
     signalingClient.requestPeerConnection(peerUserId);
   };
 
+  // Deliver a message that only matters now (routing, routed payments): over
+  // an open data channel to the user, else through every relay, marked so a
+  // relay doesn't keep it for an offline recipient. True when it went out.
+  const sendEphemeral = async (toUserId, type, payload) => {
+    const keyProvider = currentSnapshot?.keyProvider;
+    const myUserId = currentSnapshot?.userId;
+    if (!keyProvider || !myUserId || !toUserId || toUserId === myUserId) return false;
+    const randomId = (window.crypto?.randomUUID && window.crypto.randomUUID())
+      || `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
+    const message = {
+      id: `eph_${randomId}`,
+      type,
+      from_user_id: myUserId,
+      to_user_id: toUserId,
+      created_at: new Date().toISOString(),
+      payload,
+    };
+    let envelope;
+    try {
+      envelope = await wrapPeerMessage(message, { keyProvider });
+    } catch (error) {
+      reportError("Couldn't encrypt a routing message", {
+        detail: `Failed to wrap ${type}: ${String(error?.message || error)}`,
+        toast: false,
+      });
+      return false;
+    }
+    const directPeerKey = peerMesh.findOpenPeerKeyByUserId(toUserId);
+    if (directPeerKey && peerMesh.sendControlMessage(directPeerKey, envelope)) return true;
+    return signalingClient.queuePeerEnvelopeOnServer({ ...envelope, ephemeral: true });
+  };
+
+  // Online now: an open data channel, or present at a relay.
+  const isUserOnline = (userId) =>
+    Boolean(userId) &&
+    (Boolean(peerMesh.findOpenPeerKeyByUserId(userId)) || getServerPresentPeerIds().includes(userId));
+
+  setRoutingTransport({ send: sendEphemeral, isOnline: isUserOnline });
+
   const flushOutbox = async () => {
     if (!currentSnapshot) {
       return;
@@ -750,7 +824,9 @@ const createRealtimeClient = () => {
   };
 
   const syncRealtimeState = async () => {
+    if (destroyed) return;
     currentSnapshot = await getRealtimeSnapshot();
+    if (destroyed) return;
     if (!currentSnapshot) {
       signalingClient.setRelays([]);
       signalingClient.setSession({ userId: "", deviceId: "", peerIds: [] });
@@ -880,6 +956,22 @@ const createRealtimeClient = () => {
           peerUserId: peerUserId || innerMessage.from_user_id,
         });
         return;
+    }
+
+    if (isRoutingMessageType(innerMessage.type)) {
+      if (scope === SCOPE_FRIEND) await handleRoutingMessage(innerMessage);
+      return;
+    }
+    if (isRoutedMessageType(innerMessage.type)) {
+      if (scope !== SCOPE_FRIEND) return;
+      // A commit or cancel passed on through the sender's outbox needs a
+      // receipt to leave it; the other kinds are fire-and-forget.
+      const routedResult = await handleRoutedMessage(innerMessage);
+      if (routedResult) {
+        await sendReceiptForInnerMessage(innerMessage, routedResult, receiptChannelPeerKey);
+      }
+      await syncRealtimeState();
+      return;
     }
 
     const processingResult = await applyInboundPeerMessage(innerMessage);
@@ -1035,7 +1127,8 @@ const createRealtimeClient = () => {
   void runLedgerMigrationIfNeeded()
     .then(() => reconcileFriendshipsFromLedger())
     .then(() => flushDueLinkPayments())
-    .then(() => syncRealtimeState());
+    .then(() => syncRealtimeState())
+    .then(() => resumeRoutedPayments());
 
   const ping = (nameOrKey) => {
     if (!nameOrKey || !currentSnapshot) {
@@ -1105,6 +1198,8 @@ const createRealtimeClient = () => {
       signalingClient.sendPushUnsubscribe(endpoint);
     },
     destroy: () => {
+      destroyed = true;
+      setRoutingTransport(null);
       replaceConnectedPeerIds([]);
       replaceConnectedSelfDeviceIds([]);
       clearServerPresentPeers();

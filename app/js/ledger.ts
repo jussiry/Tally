@@ -37,6 +37,8 @@ import {
 } from "./record-versions.js";
 import { createId } from "./state-utils.js";
 import { reportError } from "./ui/error-report.js";
+import { hasValidLegValues, legId, verifyLegCommit } from "./routed/core.js";
+import type { OutcomeProof, RoutedLegInfo } from "./models/data-model.js";
 
 // ---------------------------------------------------------------------------
 // Local appends
@@ -51,6 +53,8 @@ export interface AppendLedgerEntryOptions {
   signature?: string;
   authorship?: AuthorshipProof | null;
   originatedAt?: string;
+  /** A routed leg's commit (TIP-7), stored beside it. */
+  commit?: OutcomeProof | null;
 }
 
 // Primitive append. Callers pass the domain fields; this normalizes through
@@ -67,6 +71,7 @@ export const appendLedgerEntry = (
     signature = "",
     authorship = null,
     originatedAt = "",
+    commit = null,
   }: AppendLedgerEntryOptions = {}
 ): LedgerEntryModel => {
   state.ledger = Array.isArray(state.ledger) ? state.ledger : [];
@@ -80,6 +85,7 @@ export const appendLedgerEntry = (
     authorship,
     originated_at: originatedAt,
     payload,
+    commit,
   });
   state.ledger.unshift(entry);
   return entry;
@@ -454,14 +460,73 @@ const emptyBalance = (): FriendBalance => ({ tallies: {}, transactions: [] });
  * are stored. Records in a currency this app doesn't know are counted nowhere.
  * Keyed by friend id; friends with no records are absent.
  */
+// A routed leg counts once its commit is stored beside it (TIP-7). Entries
+// reach the ledger only verified (verifyLedgerEntryAuthorship), so the commit
+// is not checked again here.
+const isBindingLeg = (entry: LedgerEntryModel): boolean =>
+  entry.type === MessageType.ROUTED_LEG && entry.commit?.outcome === "commit";
+
+const paymentIdOfLeg = (entry: LedgerEntryModel): string => {
+  const header = entry.payload?.header as { id?: unknown } | undefined;
+  return typeof header?.id === "string" ? header.id : "";
+};
+
+// How a binding leg relates to its payment, for its row on a friend page:
+// the endpoint record names the payer or payee; otherwise this user passed
+// the payment on, and its other leg names the other friend.
+const routedInfoOf = (
+  entry: LedgerEntryModel,
+  myId: string,
+  friendId: string,
+  endpoints: Map<string, LedgerEntryModel>,
+  legsByPayment: Map<string, LedgerEntryModel[]>
+): RoutedLegInfo => {
+  const paymentId = paymentIdOfLeg(entry);
+  const endpoint = endpoints.get(paymentId);
+  const text = (value: unknown): string => (typeof value === "string" ? value : "");
+  if (endpoint && (endpoint.from_user_id === myId || endpoint.to_user_id === myId)) {
+    const isPayer = endpoint.from_user_id === myId;
+    return {
+      payment_id: paymentId,
+      role: isPayer ? "payer" : "payee",
+      other_friend_id: "",
+      name: text(isPayer ? endpoint.payload?.payee_name : endpoint.payload?.payer_name),
+      note: text(endpoint.payload?.note),
+    };
+  }
+  const otherLeg = (legsByPayment.get(paymentId) ?? []).find(
+    (leg) => leg.id !== entry.id && counterpartOf(leg, myId) && counterpartOf(leg, myId) !== friendId
+  );
+  return {
+    payment_id: paymentId,
+    role: "intermediary",
+    other_friend_id: otherLeg ? counterpartOf(otherLeg, myId) : "",
+    name: "",
+    note: "",
+  };
+};
+
 export const getFriendBalances = (
   ledger: LedgerEntryModel[] | null | undefined,
   myId: string
 ): Map<string, FriendBalance> => {
   const balances = new Map<string, FriendBalance>();
   if (!Array.isArray(ledger) || !myId) return balances;
+  const endpoints = new Map<string, LedgerEntryModel>();
+  const legsByPayment = new Map<string, LedgerEntryModel[]>();
+  ledger.forEach((entry) => {
+    if (entry.type === MessageType.ROUTED_PAYMENT && typeof entry.payload?.header_id === "string") {
+      endpoints.set(entry.payload.header_id, entry);
+    } else if (isBindingLeg(entry)) {
+      const paymentId = paymentIdOfLeg(entry);
+      legsByPayment.set(paymentId, [...(legsByPayment.get(paymentId) ?? []), entry]);
+    }
+  });
   const records = ledger
-    .filter((entry) => entry.type === MessageType.TRANSACTION_CREATED && counterpartOf(entry, myId))
+    .filter(
+      (entry) =>
+        (entry.type === MessageType.TRANSACTION_CREATED || isBindingLeg(entry)) && counterpartOf(entry, myId)
+    )
     // Oldest first, ties by id: of two copies of one transaction every device
     // keeps the same one, the earliest.
     .sort((a, b) => (originOf(a) === originOf(b) ? (a.id < b.id ? -1 : 1) : originOf(a) < originOf(b) ? -1 : 1));
@@ -480,13 +545,17 @@ export const getFriendBalances = (
     const signed = isMine ? -money.amount : money.amount;
     const balance = balances.get(friendId) ?? emptyBalance();
     balance.tallies[money.currency] = (balance.tallies[money.currency] ?? 0) + signed;
+    const routed = isBindingLeg(entry) ? routedInfoOf(entry, myId, friendId, endpoints, legsByPayment) : null;
     balance.transactions.push(
       createTransactionModel({
         id,
         date: typeof payload.date === "string" && payload.date ? payload.date : originOf(entry).slice(0, 10),
         amount: signed,
         currency: money.currency,
-        note: (typeof payload.note === "string" && payload.note.trim()) || (isMine ? "record signed" : "IOU received"),
+        note: routed
+          ? routed.note || "routed payment"
+          : (typeof payload.note === "string" && payload.note.trim()) || (isMine ? "record signed" : "IOU received"),
+        routed,
       })
     );
     balances.set(friendId, balance);
@@ -566,7 +635,17 @@ export const verifyLedgerEntryAuthorship = async (
     signature: entry.signature,
     authorship: entry.authorship || null,
   };
-  return verifyTallyAuthorship(innerShape);
+  if (!(await verifyTallyAuthorship(innerShape))) return false;
+  // A routed leg is only ever stored binding (TIP-7 §Validation rules): its id
+  // derived from the payment and both friends, and a commit that verifies
+  // against the commit key in its header.
+  if (entry.type === MessageType.ROUTED_LEG) {
+    const header = entry.payload?.header as { id?: unknown } | undefined;
+    if (typeof header?.id !== "string") return false;
+    if (entry.id !== (await legId(header.id, entry.from_user_id, entry.to_user_id))) return false;
+    return verifyLegCommit(entry);
+  }
+  return true;
 };
 
 // ---------------------------------------------------------------------------
@@ -627,6 +706,14 @@ const VALUE_RULES: Record<string, (payload: Record<string, unknown>) => boolean>
     p.friend_id.length > 0 &&
     hasAmount(p),
   [MessageType.HISTORY_DELETED]: (p) => typeof p.friend_id === "string" && p.friend_id.length > 0,
+  // A leg carries its header; its amount equals the header's (TIP-7 version 1).
+  [MessageType.ROUTED_LEG]: (p) => hasValidLegValues(p),
+  // The endpoint record between payer and payee: not a debt, but it names one.
+  [MessageType.ROUTED_PAYMENT]: (p) =>
+    typeof p.header_id === "string" &&
+    p.header_id.length > 0 &&
+    hasAmount(p) &&
+    (p.note === undefined || typeof p.note === "string"),
   // Not a money value, but readers trust the shape: a list of type names.
   // `choices`, when present, maps type names to on/off.
   [MessageType.NOTIFICATION_PREFS]: (p) =>

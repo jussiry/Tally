@@ -30,6 +30,27 @@ export interface TransactionModel {
   amount: number;
   currency: string;
   note: string;
+  /** Set for a leg of a routed payment (TIP-7): how it relates to the payment. */
+  routed?: RoutedLegInfo | null;
+}
+
+/** A routed leg on a friend page (TIP-7 §In the UI). */
+export interface RoutedLegInfo {
+  payment_id: string;
+  /** This user's part: paid, received, or passed it on. */
+  role: "payer" | "payee" | "intermediary";
+  /** An intermediary's other friend on the payment, when its other leg is here. */
+  other_friend_id: string;
+  /** The payer's or payee's name, from the endpoint record. */
+  name: string;
+  /** The payer's note, from the endpoint record. */
+  note: string;
+}
+
+/** A routed payment's commit or cancel, signed by its commit key (TIP-7). */
+export interface OutcomeProof {
+  outcome: "commit" | "cancel";
+  sig: string;
 }
 
 export interface PendingNameChange {
@@ -141,6 +162,12 @@ export interface LedgerEntryModel {
   /** Authorship proof (TIP-6). `null` for legacy entries not yet migrated. */
   authorship: AuthorshipProof | null;
   payload: Record<string, unknown>;
+  /**
+   * A routed leg's commit, kept beside it (TIP-7): the leg binds only with
+   * it. Not part of the author's signed digest; it verifies against the
+   * commit key in the leg's header. Absent on every other entry.
+   */
+  commit?: OutcomeProof;
 }
 
 export interface PeerMessageModel {
@@ -189,6 +216,12 @@ export interface RootState {
   ledger: LedgerEntryModel[];
   outbox: PeerMessageModel[];
   processed_peer_message_ids: string[];
+  /**
+   * Routed payments this device has taken part in (TIP-7), in flight or
+   * recently finished: their legs, holds on trust and outcome. Kept so a
+   * reload keeps the holds. Shape and lifecycle: js/routed/payments.js.
+   */
+  routed_payments: Record<string, any>[];
 }
 
 // ---------------------------------------------------------------------------
@@ -295,8 +328,17 @@ export const createTransactionModel = (input: any = {}): TransactionModel => {
     amount: Number.isSafeInteger(input.amount) ? input.amount : 0,
     currency: asTrimmedStringOrDefault(input.currency, "EUR"),
     note: asTrimmedStringOrDefault(input.note),
+    ...(input.routed && typeof input.routed === "object" ? { routed: { ...input.routed } } : {}),
   };
 };
+
+const normalizeOutcomeProof = (input: any): OutcomeProof | null =>
+  input &&
+  typeof input === "object" &&
+  (input.outcome === "commit" || input.outcome === "cancel") &&
+  typeof input.sig === "string"
+    ? { outcome: input.outcome, sig: input.sig }
+    : null;
 
 const isNonNegativeWhole = (value: any): value is number =>
   Number.isSafeInteger(value) && value >= 0;
@@ -398,6 +440,7 @@ export const createLedgerEntryModel = (input: any = {}): LedgerEntryModel => {
     signature: asTrimmedStringOrDefault(input.signature),
     authorship: normalizeAuthorship(input.authorship),
     payload: clonePlainObject(input.payload),
+    ...(normalizeOutcomeProof(input.commit) ? { commit: normalizeOutcomeProof(input.commit)! } : {}),
   };
 };
 
@@ -426,6 +469,7 @@ export const createEmptyAppState = (userPerson: any): RootState => {
     ledger: [],
     outbox: [],
     processed_peer_message_ids: [],
+    routed_payments: [],
   };
 };
 
@@ -473,5 +517,10 @@ export const normalizeAppState = (state: any): RootState | null => {
       ? state.outbox.map((entry: any) => createPeerMessageModel(entry))
       : [],
     processed_peer_message_ids: normalizeStringList(state.processed_peer_message_ids),
+    routed_payments: Array.isArray(state.routed_payments)
+      ? state.routed_payments
+          .filter((payment: any) => payment && typeof payment === "object" && typeof payment.id === "string")
+          .map((payment: any) => clonePlainObject(payment))
+      : [],
   };
 };
