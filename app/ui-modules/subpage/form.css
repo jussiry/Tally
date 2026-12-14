@@ -9,10 +9,10 @@
 }
 
 /* Send and Request: one gap between every row, the recurrence rows included
-   (recurrence-field.css). The owes-sentence's preview line sits inside the
-   gap below it (owes-sentence.css), so it doesn't widen the first gap. */
+   (recurrence-field.css). The owes-sentence's preview line sits above the
+   sentence (owes-sentence.css). */
 .send-form--payment {
-  --payment-form-gap: 18px;
+  --payment-form-gap: 15px;
   gap: var(--payment-form-gap);
 }
 
