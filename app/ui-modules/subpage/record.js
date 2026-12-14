@@ -5,14 +5,13 @@ Only accepted friendships can be used for transactions, so the binder also owns 
 
 The submit button label names the chosen friend. Opened from a friend page (`#record/<friendId>`) that friend is preselected; opened from the Tally page the select starts on "Choose friend…" and the submit stays disabled until a friend and a positive amount are given (see `bindFriendSelect`).
 
-Someone who isn't a friend can be paid through a route of friends (TIP-7): scanning their QR code, or opening `#record/<their key>`, adds them to the select as "Dave (via friends)" and switches the page to routed mode (record-routed.js), where "Pay Dave" finds a route and pays along it.
+Someone who isn't a friend can be paid through a route of friends (TIP-7): choosing "Key or link" (the first entry in the select) and entering their key or payment link, scanning their QR code, opening their payment link (`#pay?key=…`, made on Request → Via friends), or opening `#record/<their key>`, puts them in a key field in place of the select, named "Dave (via friends)", and switches the page to routed mode (record-routed.js), where "Pay Dave" finds a route and pays along it.
 @category ui
 */
 
 import { isAcceptedFriendshipStatus } from "../../js/utils/friendships.js";
 import { loadVendorScript } from "../../js/utils/vendor-loader.js";
-import { parseIouUri } from "../../js/utils/qr-uri.js";
-import { showNotification } from "../../js/ui/notifications.js";
+import { parseIouUri, payUriFromHash } from "../../js/utils/qr-uri.js";
 import { bindFriendSelect, bindOwesPreview } from "../components/owes-sentence.js";
 import { randomNotePlaceholder } from "../../js/utils/note-placeholders.js";
 import { mountRecurrenceField } from "../components/recurrence-field.js";
@@ -43,7 +42,7 @@ const renderEmptyState = (contentEl, allFriends) => {
     `;
 };
 
-export const bindRecord = (root, data, friendId) => {
+export const bindRecord = (root, data, friendId, payUri = null) => {
   const titleEl = root.querySelector('[data-bind="page-title"]');
   const contentEl = root.querySelector(".send-content");
   const selectEl = root.querySelector('[data-bind="send-to"]');
@@ -252,37 +251,148 @@ export const bindRecord = (root, data, friendId) => {
     if (scannerSectionEl) scannerSectionEl.hidden = true;
   };
 
-  const onScanSuccess = (decodedText) => {
-    const parsed = parseIouUri(decodedText);
-    if (!parsed || !parsed.key) {
-      return;
-    }
+  // --- "Key or link": pay someone by their key or a payment link ---
+  // The first choice in the select swaps it for a text field (with an × back
+  // to the select). A key or link of someone who isn't a friend is paid
+  // through friends; a link also fills in the amount and note.
+  const sentenceEl = root.querySelector(".owes-sentence");
+  const keySectionEl = root.querySelector('[data-section="send-key"]');
+  /** @type {HTMLInputElement | null} */
+  const keyInputEl = root.querySelector('[data-bind="send-key"]');
+  const keyClearEl = root.querySelector('[data-action="clear-send-key"]');
+  const keyErrorEl = root.querySelector('[data-bind="send-key-error"]');
+  const KEY_OPTION = "key-or-link";
+  if (selectEl) {
+    const keyOption = document.createElement("option");
+    keyOption.value = KEY_OPTION;
+    keyOption.textContent = "Key or link";
+    selectEl.insertBefore(keyOption, Array.from(selectEl.options).find((option) => option.value !== "") || null);
+  }
 
-    // Check if the scanned key is an accepted friend
-    const matchedFriend = acceptedFriends.find(
-      (friend) => friend.person_id === parsed.key
-    );
+  const showKeyError = (text) => {
+    if (!keyErrorEl) return;
+    keyErrorEl.textContent = text;
+    keyErrorEl.hidden = !text;
+  };
+  const setKeyMode = (on) => {
+    sentenceEl?.classList.toggle("is-key-mode", on);
+    if (selectEl) selectEl.hidden = on;
+    if (keySectionEl) keySectionEl.hidden = !on;
+    if (!on) showKeyError("");
+  };
+  const selectPayee = (id) => {
+    if (!selectEl) return;
+    selectEl.value = id;
+    selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+  };
 
-    // Not a friend: pay them through friends (routed mode).
-    const payeeId = matchedFriend ? matchedFriend.person_id : parsed.key;
-    if (!matchedFriend && !addRoutedPayee({ id: parsed.key, name: parsed.name || "" })) {
-      void stopScanner();
-      showNotification({
-        text: parsed.key === data?.you?.id ? "That's your own QR code." : "This QR code has no key that can be paid.",
-      });
-      return;
+  // A bare key, a payment link (https://…/#pay?…) or an iou:// code.
+  const parseKeyOrLink = (text) => {
+    const trimmed = text.trim();
+    if (looksLikeKey(trimmed)) return { key: trimmed };
+    const linkAt = trimmed.indexOf("#pay?");
+    const parsed = parseIouUri(linkAt >= 0 ? payUriFromHash(trimmed.slice(linkAt)) : trimmed);
+    return parsed?.key ? parsed : null;
+  };
+
+  // Choose the payee the key field names; a link's amount and note fill the form.
+  const selectFromKeyInput = (parsed = parseKeyOrLink(keyInputEl?.value || "")) => {
+    const text = keyInputEl?.value.trim() || "";
+    let payeeId = "";
+    if (!parsed) {
+      showKeyError(text ? "Enter a key (npub1…) or a payment link." : "");
+    } else if (parsed.key === data?.you?.id) {
+      showKeyError("That's your own key.");
+    } else if (
+      acceptedFriends.some((friend) => friend.person_id === parsed.key) ||
+      addRoutedPayee({ id: parsed.key, name: parsed.name || "" })
+    ) {
+      payeeId = parsed.key;
+      showKeyError("");
+    } else {
+      showKeyError("This key can't be paid.");
     }
-    if (selectEl) selectEl.value = payeeId;
-    if (parsed.amount && amountEl) {
-      amountEl.value = parsed.amount;
+    if (payeeId && parsed.amount && amountEl) {
+      amountEl.value = String(parsed.amount);
       amountEl.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    if (parsed.note && messageEl) {
+    if (payeeId && parsed.note && messageEl) {
       messageEl.value = parsed.note;
       messageEl.dispatchEvent(new Event("input", { bubbles: true }));
     }
-    if (selectEl) selectEl.dispatchEvent(new Event("change", { bubbles: true }));
+    selectPayee(payeeId);
+  };
 
+  selectEl?.addEventListener("change", () => {
+    if (selectEl.value !== KEY_OPTION) return;
+    setKeyMode(true);
+    if (keyInputEl) {
+      keyInputEl.value = "";
+      keyInputEl.focus();
+    }
+  });
+  keyInputEl?.addEventListener("input", () => selectFromKeyInput());
+  keyClearEl?.addEventListener("click", () => {
+    if (keyInputEl) keyInputEl.value = "";
+    // Forget the person to pay through friends, and go back to "Choose friend…".
+    const routedIndex = acceptedFriends.findIndex((friend) => friend.routed);
+    if (routedIndex !== -1) {
+      const [removed] = acceptedFriends.splice(routedIndex, 1);
+      Array.from(selectEl?.options || [])
+        .filter((option) => option.value === removed.person_id)
+        .forEach((option) => option.remove());
+    }
+    if (selectEl && !Array.from(selectEl.options).some((option) => option.value === "")) {
+      const placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.disabled = true;
+      placeholder.textContent = "Choose friend…";
+      selectEl.insertBefore(placeholder, selectEl.firstChild);
+    }
+    setKeyMode(false);
+    selectPayee("");
+    selectEl?.focus();
+  });
+
+  // Fill the form from a scanned pay code or an opened pay link. A friend is
+  // chosen in the select; anyone else goes in the key field, shown as `display`
+  // (the link that was opened) or their key.
+  const applyPayUri = (text, display = "") => {
+    const parsed = parseIouUri(text);
+    if (!parsed || !parsed.key) {
+      return false;
+    }
+    if (acceptedFriends.some((friend) => !friend.routed && friend.person_id === parsed.key)) {
+      setKeyMode(false);
+      if (selectEl) selectEl.value = parsed.key;
+      if (parsed.amount && amountEl) {
+        amountEl.value = String(parsed.amount);
+        amountEl.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      if (parsed.note && messageEl) {
+        messageEl.value = parsed.note;
+        messageEl.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      selectPayee(parsed.key);
+      return true;
+    }
+    setKeyMode(true);
+    if (keyInputEl) keyInputEl.value = display || parsed.key;
+    selectFromKeyInput(parsed);
+    return true;
+  };
+
+  if (payUri) {
+    applyPayUri(payUri, window.location.href);
+  } else if (routedPayee) {
+    // Opened as #record/<key> (or redrawn mid-payment): show the key, not the select.
+    setKeyMode(true);
+    if (keyInputEl) keyInputEl.value = routedPayee.person_id;
+  }
+
+  const onScanSuccess = (decodedText) => {
+    if (!parseIouUri(decodedText)?.key) return;
+    applyPayUri(decodedText);
     void stopScanner();
   };
 

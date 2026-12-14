@@ -19,6 +19,7 @@ import { createFriend } from "./commands/friendship.js";
 import { isAcceptedFriendshipStatus } from "./utils/friendships.js";
 import { claimFromLink } from "./commands/offline-claim.js";
 import { parseClaimHash } from "./utils/claim-link.js";
+import { payUriFromHash } from "./utils/qr-uri.js";
 import { createTransaction } from "./commands/transaction.js";
 import { requestPayment } from "./commands/payment-request.js";
 import { createRecurringPayment } from "./commands/recurring-payment.js";
@@ -222,6 +223,11 @@ const parseRoute = () => {
   if (hash === "add-friend") {
     return createSubpageRoute(Route.ADD_FRIEND);
   }
+  // A payment link (Request → Via friends → As a link): the Send page, filled in.
+  const payUri = payUriFromHash(`#${hash}`);
+  if (payUri) {
+    return { ...createSubpageRoute(Route.RECORD), payUri };
+  }
   if (hash.startsWith("record")) {
     const parts = hash.split("/");
     return createSubpageRoute(Route.RECORD, parts[1] || null);
@@ -376,7 +382,7 @@ const loadPage = async (route) => {
     } else if (route.type === Route.RECORD) {
       const recordHtml = await fetchTemplate(templatePaths.record);
       renderSubpageContent(pageView, recordHtml);
-      const recordHandlers = bindRecord(pageView, data, route.friendId);
+      const recordHandlers = bindRecord(pageView, data, route.friendId, route.payUri);
       document.title = "Tally — Record a tally";
       setFallbackBackNavigation(pageView);
       if (recordHandlers?.submitEl) {

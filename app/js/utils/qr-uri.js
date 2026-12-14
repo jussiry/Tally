@@ -8,6 +8,10 @@ Formats:
 A `pay` code's name lets a payer who isn't the payee's friend see whom a
 routed payment (TIP-7) goes to.
 
+The same `pay` request can also travel as a web link, for sharing in a chat
+instead of showing a code: https://app.tally.earth/#pay?key=npub1...&amount=50&note=lunch&name=Dave
+Opening it on an account starts the Send page as if the code were scanned.
+
 The `friend` URI embeds the user's display name and relay URLs so a scanner
 can show a human-readable name for the pending request and, in a future step,
 auto-suggest compatible relay servers.  All fields beyond `key` are optional so
@@ -39,6 +43,16 @@ export const encodePayUri = (npub, amount, note, { name } = {}) => {
   if (name) params.set("name", name);
   return `iou://pay?${params}`;
 };
+
+const PAY_LINK_PREFIX = "#pay?";
+
+/** A `pay` URI as a link to this app: the same fields, in the URL fragment. */
+export const encodePayLink = (origin, npub, amount, note, options) =>
+  `${origin}/${PAY_LINK_PREFIX}${encodePayUri(npub, amount, note, options).split("?")[1]}`;
+
+/** A location hash ("#pay?…") as an iou://pay URI, or null when it isn't one. */
+export const payUriFromHash = (hash) =>
+  typeof hash === "string" && hash.startsWith(PAY_LINK_PREFIX) ? `iou://pay?${hash.slice(PAY_LINK_PREFIX.length)}` : null;
 
 export const parseIouUri = (text) => {
   const trimmed = typeof text === "string" ? text.trim() : "";

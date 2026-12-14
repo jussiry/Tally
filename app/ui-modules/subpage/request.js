@@ -7,11 +7,14 @@ This module binds the request subpage. It provides two tabs:
    as the debtor; opened from the Tally page the select starts on "Choose
    friend…" and the submit stays disabled until a friend and a positive amount
    are given (see `bindFriendSelect`).
-2. "Create QR code" — generate a QR code encoding the user's public key,
-   amount and note so a sender can scan it. It shows only once the amount
-   is above zero and the note isn't empty.
+2. "Via friends" — the same amount and note shared as a QR code (default)
+   or as a link (qr-uri.js), for someone to pay through a route of friends
+   (TIP-7) even if they aren't a friend. Either shows only once the amount is
+   above zero and the note isn't empty. Below it, a short explanation of
+   routed payments takes the place of the "Not on Tally yet?" link.
 
-What was typed (both tabs' amount and note, the friend, the open tab) is
+What was typed (both tabs' amount and note, the friend, the open tab and
+how to share) is
 kept in memory for as long as the app runs: leaving the page, a redraw, or
 sending a request or being paid doesn't clear it, since the same request is
 often made of several people. A restart starts empty.
@@ -20,7 +23,7 @@ often made of several people. A restart starts empty.
 
 import { isAcceptedFriendshipStatus } from "../../js/utils/friendships.js";
 import { loadVendorScript } from "../../js/utils/vendor-loader.js";
-import { encodePayUri } from "../../js/utils/qr-uri.js";
+import { encodePayLink, encodePayUri } from "../../js/utils/qr-uri.js";
 import { bindFriendSelect, bindOwesPreview } from "../components/owes-sentence.js";
 import { randomNotePlaceholder } from "../../js/utils/note-placeholders.js";
 import { mountRecurrenceField } from "../components/recurrence-field.js";
@@ -37,6 +40,7 @@ const remembered = {
   note: "",
   qrAmount: "",
   qrNote: "",
+  share: "qr",
 };
 
 // Fill an input from memory and keep memory in step with it. The input
@@ -55,12 +59,16 @@ const remember = (el, key) => {
 const bindTabs = (root) => {
   const tabs = root.querySelectorAll("[data-tab]");
   const panels = root.querySelectorAll("[data-panel]");
+  const tabOnlyEls = root.querySelectorAll("[data-tab-only]");
 
   const show = (target) => {
     remembered.tab = target;
     tabs.forEach((t) => t.classList.toggle("request-tab--active", t.dataset.tab === target));
     panels.forEach((p) => {
       p.hidden = p.dataset.panel !== target;
+    });
+    tabOnlyEls.forEach((el) => {
+      el.hidden = el.dataset.tabOnly !== target;
     });
   };
   tabs.forEach((tab) => {
@@ -162,13 +170,33 @@ const bindRequestFriend = (root, data, friendId) => {
   };
 };
 
+const copyText = async (text, inputEl) => {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    inputEl?.select();
+    return document.execCommand("copy");
+  }
+};
+
 const bindQrCode = (root, data) => {
   const amountEl = root.querySelector('[data-bind="qr-amount"]');
   const messageEl = root.querySelector('[data-bind="qr-message"]');
   const qrEl = root.querySelector('[data-bind="request-qr"]');
+  const linkSectionEl = root.querySelector('[data-section="request-link"]');
+  const linkRowEl = root.querySelector('[data-section="request-link-row"]');
+  const linkHintEl = root.querySelector('[data-bind="request-link-hint"]');
+  const linkEl = root.querySelector('[data-bind="request-link"]');
+  const linkStatusEl = root.querySelector('[data-bind="request-link-status"]');
+  const copyLinkEl = root.querySelector('[data-action="copy-request-link"]');
+  const shareLinkEl = root.querySelector('[data-action="share-request-link"]');
+  const shareEls = root.querySelectorAll("[data-share]");
   const userPublicKey = data?.you?.id || "";
+  const userName = data?.you?.name || "";
 
   if (messageEl) {
+    messageEl.placeholder = randomNotePlaceholder();
     const autoGrow = () => {
       messageEl.style.height = "auto";
       messageEl.style.height = messageEl.scrollHeight + "px";
@@ -183,36 +211,68 @@ const bindQrCode = (root, data) => {
     return;
   }
 
+  // The request as typed, or null while it isn't whole: an amount above zero
+  // and a note, so nobody scans or opens a half-typed one.
+  const currentRequest = () => {
+    const amount = amountEl ? parseFloat(amountEl.value) : 0;
+    const note = messageEl ? messageEl.value.trim() : "";
+    return Number.isFinite(amount) && amount > 0 && note ? { amount, note } : null;
+  };
+  const INCOMPLETE_HINT = "Enter an amount and a note to show the QR code.";
+
   let QRCode = null;
   let debounceTimer = null;
 
   const renderQr = () => {
     if (!QRCode) return;
-
-    const amount = amountEl ? parseFloat(amountEl.value) : 0;
-    const note = messageEl ? messageEl.value.trim() : "";
-    // A code is only shown for a whole request: an amount above zero and a
-    // note, so nobody scans a half-typed one.
-    if (!(Number.isFinite(amount) && amount > 0) || !note) {
+    const request = currentRequest();
+    if (!request) {
       const hint = document.createElement("p");
       hint.className = "request-qr-hint";
-      hint.textContent = "Enter an amount and a note to show the QR code.";
+      hint.textContent = INCOMPLETE_HINT;
       qrEl.replaceChildren(hint);
       return;
     }
-    const uri = encodePayUri(userPublicKey, amount, note, { name: data?.you?.name || "" });
-
-    qrEl.innerHTML = "";
+    const uri = encodePayUri(userPublicKey, request.amount, request.note, { name: userName });
     const canvas = document.createElement("canvas");
     QRCode.toCanvas(canvas, uri, {
       width: 200,
       margin: 2,
       color: { dark: "#1b1b1b", light: "#ffffff" },
     });
-    qrEl.appendChild(canvas);
+    qrEl.replaceChildren(canvas);
   };
 
+  const currentLink = () => {
+    const request = currentRequest();
+    return request
+      ? encodePayLink(window.location.origin, userPublicKey, request.amount, request.note, { name: userName })
+      : "";
+  };
+  const renderLink = () => {
+    const link = currentLink();
+    if (linkEl) linkEl.value = link;
+    if (linkRowEl) linkRowEl.hidden = !link;
+    if (shareLinkEl) shareLinkEl.hidden = !link || typeof navigator.share !== "function";
+    if (linkHintEl) linkHintEl.textContent = link ? "" : "Enter an amount and a note to make the link.";
+    if (linkStatusEl) linkStatusEl.textContent = "";
+  };
+
+  const showShare = (share) => {
+    remembered.share = share;
+    shareEls.forEach((el) => {
+      const chosen = el.dataset.share === share;
+      el.classList.toggle("is-chosen", chosen);
+      el.setAttribute("aria-checked", String(chosen));
+    });
+    qrEl.hidden = share !== "qr";
+    if (linkSectionEl) linkSectionEl.hidden = share !== "link";
+  };
+  shareEls.forEach((el) => el.addEventListener("click", () => showShare(el.dataset.share)));
+  showShare(remembered.share);
+
   const scheduleRender = () => {
+    renderLink();
     if (debounceTimer) {
       window.clearTimeout(debounceTimer);
     }
@@ -224,6 +284,26 @@ const bindQrCode = (root, data) => {
 
   amountEl?.addEventListener("input", scheduleRender);
   messageEl?.addEventListener("input", scheduleRender);
+  renderLink();
+
+  linkEl?.addEventListener("focus", () => linkEl.select());
+  copyLinkEl?.addEventListener("click", async () => {
+    const link = currentLink();
+    if (!link || !linkStatusEl) return;
+    linkStatusEl.textContent = (await copyText(link, linkEl))
+      ? "Link copied - now share it."
+      : "Couldn't copy the link.";
+  });
+  shareLinkEl?.addEventListener("click", async () => {
+    const link = currentLink();
+    const request = currentRequest();
+    if (!link || !request) return;
+    try {
+      await navigator.share({ text: `Pay me €${request.amount} for ${request.note} on Tally`, url: link });
+    } catch {
+      // Cancelled by the user.
+    }
+  });
 
   loadVendorScript("dist/js/vendor/qrcode.js", "QRCode")
     .then((lib) => {

@@ -36,8 +36,35 @@
   color: var(--ink);
 }
 
-.request-panel[hidden] {
+.request-panel[hidden],
+.request-content [data-tab-only][hidden],
+.request-link[hidden],
+.request-link-row[hidden],
+.request-qr-display[hidden],
+.request-link .primary-button[hidden] {
   display: none;
+}
+
+.request-link {
+  display: grid;
+  gap: 12px;
+}
+
+.request-link-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.send-form .request-link-input {
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .request-qr-display {
@@ -48,6 +75,10 @@
 
 .request-qr-display canvas {
   border-radius: 10px;
+}
+
+.request-qr-hint:empty {
+  display: none;
 }
 
 .request-qr-hint {

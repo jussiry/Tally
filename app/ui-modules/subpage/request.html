@@ -10,7 +10,7 @@
       <svg class="request-tab-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
         <use href="#icon-qr-code" />
       </svg>
-      Create QR code
+      Via friends
     </button>
   </div>
   <div class="request-panel" data-panel="request-friend">
@@ -52,34 +52,56 @@
   </div>
   <div class="request-panel" data-panel="qr-code" hidden>
     <div class="content-card trust-hero send-card">
-      <form class="send-form request-qr-form" aria-label="QR code form">
-        <label class="form-field form-field-inline">
-          <span class="form-label">Amount (EUR)</span>
+      <form class="send-form send-form--payment request-qr-form" aria-label="Request through friends form">
+        <div class="amount-row">
           <input
-            class="form-input"
+            class="form-input amount-row-amount"
             type="number"
             inputmode="decimal"
             min="0"
             step="1"
-            placeholder="0.00"
+            placeholder="0"
+            aria-label="Amount"
             data-bind="qr-amount"
           />
-        </label>
-        <label class="form-field">
-          <span class="form-label"></span>
+          <span class="amount-row-currency">€</span>
+          <span class="form-label amount-row-for">for</span>
           <textarea
-            class="form-textarea"
+            class="form-textarea amount-row-note"
             rows="1"
-            placeholder="Add a note"
+            aria-label="What it is for"
             data-bind="qr-message"
           ></textarea>
-        </label>
+        </div>
+        <div class="recurrence-mode" role="radiogroup" aria-label="How to share">
+          <button class="recurrence-mode-option is-chosen" type="button" role="radio" aria-checked="true" data-share="qr">In QR code</button>
+          <button class="recurrence-mode-option" type="button" role="radio" aria-checked="false" data-share="link">As a link</button>
+        </div>
         <div class="request-qr-display" data-bind="request-qr"></div>
+        <div class="request-link" data-section="request-link" hidden>
+          <p class="request-qr-hint" data-bind="request-link-hint"></p>
+          <div class="request-link-row" data-section="request-link-row" hidden>
+            <input class="form-input request-link-input" type="text" readonly aria-label="Payment link" data-bind="request-link" />
+            <button class="add-friend-copy-button" type="button" data-action="copy-request-link" aria-label="Copy link">
+              <svg class="add-friend-copy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <use href="#icon-copy" />
+              </svg>
+            </button>
+          </div>
+          <button class="primary-button" type="button" data-action="share-request-link" hidden>
+            <span class="primary-button-label">Share link</span>
+          </button>
+          <p class="request-qr-hint" data-bind="request-link-status" aria-live="polite"></p>
+        </div>
       </form>
     </div>
   </div>
-  <a class="link-record-cta surface-box" href="#send-link/request">
+  <a class="link-record-cta surface-box" href="#send-link/request" data-tab-only="request-friend">
     <strong>Not on Tally yet?</strong>
     <span>Share a link with the request to a friend</span>
   </a>
+  <div class="explainer-card surface-box" data-tab-only="qr-code" hidden>
+    <p><strong>Paid through friends.</strong> Anyone on Tally can pay this, even if you aren't friends. Their app finds a chain of friends between you, and each friend on the way passes the IOU on, within the trust agreements they already have.</p>
+    <p>It happens all at once or not at all, so nobody on the way is left out of pocket. They see only their two neighbours and the amount; your note reaches only the payer.</p>
+  </div>
 </div>

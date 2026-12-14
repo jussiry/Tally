@@ -11,9 +11,23 @@
         <span class="owes-sentence-name owes-sentence-name--debtor" data-bind="record-preview-user-name">You</span>
         <span class="form-label owes-sentence-verb">owes</span>
         <select class="form-select owes-sentence-select owes-sentence-select--creditor" data-bind="send-to"></select>
+        <span class="owes-sentence-key owes-sentence-select--creditor" data-section="send-key" hidden>
+          <input
+            class="form-input owes-sentence-key-input"
+            type="text"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="npub1… or link"
+            aria-label="Receiver's key or payment link"
+            data-bind="send-key"
+          />
+          <button class="owes-sentence-key-clear" type="button" data-action="clear-send-key" aria-label="Choose a friend instead">×</button>
+        </span>
         <span class="owes-sentence-preview owes-sentence-preview--debtor" data-bind="record-preview-user-amount">−€0</span>
         <span class="owes-sentence-preview owes-sentence-preview--creditor" data-bind="record-preview-friend-amount">+€0</span>
       </div>
+      <p class="form-error send-key-error" data-bind="send-key-error" hidden></p>
       <div class="amount-row">
         <input
           class="form-input amount-row-amount"
