@@ -42,6 +42,7 @@ import { bindSendLink } from "../ui-modules/subpage/send-link.js";
 import { setupSubpageTitleExpand } from "../ui-modules/subpage/subpage-title.js";
 import { applyDevSeedIfRequested } from "./dev/seed.js";
 import { createRealtimeClient } from "./peer/client.js";
+import { waitForActiveTab } from "../ui-modules/components/tab-lock.js";
 import { startRecurringScheduler } from "./recurring-scheduler.js";
 import { subscribeToPeerStatusChanges } from "./peer/status.js";
 import { ensureIconSprite } from "./ui/icons.js";
@@ -634,6 +635,9 @@ window.addEventListener("hashchange", () => {
 });
 
 const initApp = async () => {
+  // Only one tab per browser runs Tally (they share the data and device id):
+  // nothing below may start before this tab is the active one.
+  await waitForActiveTab();
   hashHistory.push(window.location.hash.replace("#", "") || "tally");
   await applyDevSeedIfRequested();
   await ensureIconSprite();

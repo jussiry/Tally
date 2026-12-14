@@ -81,6 +81,11 @@ const BUILT_IN_SCENARIOS = {
     "scenarios",
     "routed-multi-device.cjs"
   ),
+  "single-tab": path.join(
+    __dirname,
+    "scenarios",
+    "single-tab.cjs"
+  ),
 };
 
 const parseArgs = (argv) => {
