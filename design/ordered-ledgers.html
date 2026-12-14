@@ -7,8 +7,7 @@
   <link rel="stylesheet" href="assets/design.css" />
 </head>
 <body>
-  <main class="page" data-status="reference"
-    data-files="js/ledger.ts js/peer/handlers.js js/peer/bridge.js">
+  <main class="page" data-status="reference" data-files="js/ledger.ts js/peer/handlers.js js/peer/bridge.js">
 <h1>Should ledgers be ordered?</h1>
 <p>A thinking piece, not a <a href="tips.html">TIP</a>: it lays out the options for giving the records between two friends an agreed order, so a later TIP can pick one. Started 2026-11-04.</p>
 <hr />
@@ -16,13 +15,7 @@
 <p>Each user keeps one <a href="spec-ledger.html">ledger</a> of every record they sent or received. The records between two friends are its bilateral slice, which is what <a href="spec-peer-communication.html">sync</a> exchanges. The slice is an <strong>unordered set</strong>: entries are sorted by the local, unsigned <code>timestamp</code>, and sync merges by entry id.</p>
 <p>That is enough for records whose effect does not depend on order. Transactions add up the same in any order, and a payment request is closed by a set lookup, so a cancel that arrives before its request still works.</p>
 <h2>Where order matters</h2>
-<ul>
-  <li><strong>Latest-wins values</strong> — a name change, a trust-limit change, notification preferences. Two changes made close together are applied in arrival order, so two devices can end up with different "latest" values.</li>
-  <li><strong>State changes of the friendship</strong> — accept, default, reactivation. Records written while a friend was offline may describe a relationship that has since changed.</li>
-  <li><strong>Crossing records</strong> — a cancel crossing a payment for the same request. Today both are kept and the user is told; nothing decides which came first. <a href="tip-10-conflict-resolution.html">TIP-10</a> proposes leaving such cases to the two people when value depends on the answer.</li>
-  <li><strong>Conditional records</strong> — anything valid only against a known state, such as a future offer to exchange one currency for another at a fixed rate. Without an order, "the state when this was signed" cannot be stated. <a href="tip-12-trading.html">TIP-12</a> avoids the need: offers state fixed amounts, and rules bind nobody until their owner's app answers.</li>
-  <li><strong>Completeness</strong> — with a set, a device cannot tell "we are in sync" from "a record never arrived". Recovery from a friend proves each record is genuine, not that none are missing.</li>
-</ul>
+<ul><li><strong>Completeness</strong> — with a set, a device cannot tell "we are in sync" from "a record never arrived". Recovering ledger from a friend proves each record is genuine, not that none are missing. At the moment this is <strong>the main reason</strong> supporting ordered records. Though there might be simpler solutions to this as well.</li><li><strong>Latest-wins values</strong> — a name change, a trust-limit change, notification preferences. Two changes made close together are applied in arrival order, so two devices can end up with different "latest" values.</li><li><strong>State changes of the friendship</strong> — accept, default, reactivation. Records written while a friend was offline may describe a relationship that has since changed.</li><li><strong>Crossing records</strong> — a cancel crossing a payment for the same request. Today both are kept and the user is told; nothing decides which came first. <a href="tip-10-conflict-resolution.html">TIP-10</a> proposes leaving such cases to the two people when value depends on the answer.</li><li><strong>Conditional records</strong> — anything valid only against a known state, such as a future offer to exchange one currency for another at a fixed rate. Without an order, "the state when this was signed" cannot be stated. <a href="tip-12-trading.html">TIP-12</a> avoids the need: offers state fixed amounts, and rules bind nobody until their owner's app answers.</li></ul>
 <p>Whether the ledger is <em>stored</em> per user or per connection is a separate question. Order is about the bilateral slice either way; storing per connection mostly makes that slice easier to sync, checkpoint and delete as a unit.</p>
 <hr />
 <h2>Options</h2>
