@@ -245,6 +245,9 @@ export const bindLogs = (root, data) => {
             day: "numeric",
             hour: "2-digit",
             minute: "2-digit",
+            // Routed steps happen seconds apart on several devices: seconds
+            // let their Logs be lined up.
+            ...(entry.type === ROUTED_TYPE ? { second: "2-digit" } : {}),
           });
     }
     if (entry.to_user_id === myId && entry.from_user_id !== myId && osNotifyTypes.has(entry.type)) {

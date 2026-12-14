@@ -16,7 +16,8 @@ Features plug in two ways:
 
 The transport (send an ephemeral message to a friend now, and who is online)
 is set by the realtime client (peer/client.js), so this module knows nothing
-about WebRTC or relays. Route state lives in memory only: a reload forgets it,
+about WebRTC or relays. A message goes to every device of the recipient,
+since the search or route it concerns lives on only one of them. Route state lives in memory only: a reload forgets it,
 which only means searching again.
 @category network
 */
@@ -72,7 +73,7 @@ export const registerPurpose = (name, rules) => {
   purposes.set(name, rules);
 };
 
-/** @param {{ send: (toUserId: string, type: string, payload: object) => Promise<boolean>|boolean, isOnline: (userId: string) => boolean } | null} next */
+/** @param {{ send: (toUserId: string, type: string, payload: object) => Promise<boolean>|boolean, isOnline: (userId: string) => boolean, hasOtherOwnDevice?: () => boolean } | null} next */
 export const setRoutingTransport = (next) => {
   transport = next;
 };
@@ -127,6 +128,7 @@ const context = () => ({
   rememberRoute,
   report,
   isOnline: (userId) => Boolean(transport?.isOnline(userId)),
+  hasOtherOwnDevice: () => Boolean(transport?.hasOtherOwnDevice?.()),
   send: async (toUserId, type, payload) => {
     if (!transport) return false;
     try {

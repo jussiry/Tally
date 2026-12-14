@@ -21,12 +21,7 @@
     </p>
 
     <h2>This site (Design)</h2>
-    <p>
-      Design is a set of standalone, text-first HTML pages served at
-      <code>/design</code> (and openable straight from disk). Its own direction,
-      conventions, and open questions live in the
-      <a href="design-roadmap.html">Design roadmap</a>.
-    </p>
+    <p>Design is a set of standalone, text-first HTML pages served at <code>/design</code> (and openable straight from disk). Its own direction, conventions, and open questions live in the <a href="design-roadmap.html">Design roadmap</a>.</p>
 
     <h2>GraphEditor</h2>
     <p>
@@ -84,8 +79,13 @@
         request, send a payment request) so you can watch the first user's UI
         react.</li>
       <li><strong>Two-client E2E</strong> (<code>tests/two-client-e2e/</code>) —
-        two full browsers against a dedicated test server, for friend requests,
-        reconnection, and relay queue delivery.</li>
+        full browsers (two or three) against a dedicated test server, for friend
+        requests, reconnection, relay queue delivery and routed payments.
+        <code>TEST_BROWSERS="alice=firefox"</code> runs a named client in another
+        engine, and <code>TEST_CPU_THROTTLE="alice=6,bob=6"</code> slows clients'
+        CPU (Chromium only), to act like two browsers sharing one phone. The
+        tests use <code>app/dist</code> as built: run <code>npm run build</code>
+        first when no dev server is rebuilding it.</li>
     </ul>
     <p>
       Performance notes, chiefly the cost of secp256k1 in JavaScript:

@@ -197,6 +197,8 @@ const sendNow = async (toUserId, type, payload) => {
 };
 
 const isOnline = (userId) => Boolean(userId && getRoutingTransport()?.isOnline(userId));
+// Messages reach every device of this user, but a payment lives on one.
+const hasOtherOwnDevice = () => Boolean(getRoutingTransport()?.hasOtherOwnDevice?.());
 
 const listeners = new Set();
 /** Called with a payment's public view whenever it changes. Returns an unsubscribe. */
@@ -317,6 +319,19 @@ const logFailure = (state, payment, reason) =>
     reason,
     text: describeFailure(state, payment, reason),
   });
+
+// A step that went as planned, or a message this device ignored. With the
+// failures, these let a payment be followed device by device on the Logs page.
+const trace = (payment, reason, text, role = payment?.role || "unknown") =>
+  logRoutedEvent({
+    paymentId: typeof payment === "string" ? payment : payment?.id || "",
+    role,
+    stage: payment?.stage || "propose",
+    reason,
+    text,
+  });
+
+const shortId = (userId) => (typeof userId === "string" ? `${userId.slice(0, 12)}…` : "someone");
 
 // ---------------------------------------------------------------------------
 // Payer
@@ -450,7 +465,11 @@ export const startRoutedPayment = ({ payeeId, payeeName = "", amount, currency, 
         header,
         leg,
       });
-      if (!sent) await abandonPayment(id, DeclineReason.PEER_OFFLINE);
+      if (!sent) {
+        await abandonPayment(id, DeclineReason.PEER_OFFLINE);
+        return;
+      }
+      trace(payment, "proposed", `Paying ${payeeName || "the payee"} ${amountText(payment)}: proposal sent to ${nameOf(state, route.first_hop)}, waiting for ${payeeName || "the payee"} to answer.`);
     });
     return { id };
   });
@@ -471,6 +490,7 @@ const cancelAsPayer = async (state, ctx, payment, reason) => {
   ctx.changed();
   ctx.later(async () => {
     emit(payment);
+    await sendNow(payment.next, MessageType.ROUTED_CANCEL, payload);
     await sendNow(payment.payee_id, MessageType.ROUTED_CANCEL, payload);
   });
 };
@@ -499,6 +519,7 @@ const commitAsPayer = async (state, ctx, payment) => {
   ctx.changed();
   ctx.later(async () => {
     emit(payment);
+    await sendNow(payment.next, MessageType.ROUTED_COMMIT, payload);
     await sendNow(payment.payee_id, MessageType.ROUTED_COMMIT, payload);
   });
 };
@@ -579,7 +600,11 @@ const proposeAsIntermediary = async (state, ctx, { from, route, routeId, header,
   ctx.later(async () => {
     ensureSweeping();
     const sent = await sendNow(next, MessageType.ROUTED_PROPOSE, { route_id: routeId, header, leg: outLeg });
-    if (!sent) await failIntermediary(header.id, next, DeclineReason.PEER_OFFLINE);
+    if (!sent) {
+      await failIntermediary(header.id, next, DeclineReason.PEER_OFFLINE);
+      return;
+    }
+    trace(payment, "passed_on", `${amountText(payment)} from ${nameOf(state, from)} passing through you: proposal passed on to ${nameOf(state, next)}.`);
   });
 };
 
@@ -619,18 +644,29 @@ const proposeAsPayee = async (state, ctx, { from, header, leg, endpoint }) => {
   const payload = { id: header.id, ready, relays: relaysOf(state) };
   ctx.later(async () => {
     ensureSweeping();
-    await sendNow(from, MessageType.ROUTED_READY, payload);
-    await sendNow(payerId, MessageType.ROUTED_READY, payload);
+    const viaFriend = await sendNow(from, MessageType.ROUTED_READY, payload);
+    const direct = await sendNow(payerId, MessageType.ROUTED_READY, payload);
+    const payerName = endpoint.payload?.payer_name || nameOf(state, payerId);
+    const how = (ok) => (ok ? "sent" : "couldn't send");
+    trace(payment, "ready_sent", `${amountText(payment)} from ${payerName} on the way via ${nameOf(state, from)}: accepted. Answer ${how(viaFriend)} back via ${nameOf(state, from)}, ${how(direct)} straight to ${payerName}.`);
   });
 };
 
 const onPropose = async (state, ctx, from, payload) => {
   const { route_id: routeId, header, leg } = payload;
-  if (!isValidHeader(header) || findPayment(state, header.id)) return;
-  if (!acceptedFriend(state, from)) return;
+  if (!isValidHeader(header)) {
+    trace(header?.id || "", "ignored", `Ignored a payment proposal from ${nameOf(state, from)}: it isn't well formed (another app version?).`);
+    return;
+  }
+  if (findPayment(state, header.id)) return;
+  if (!acceptedFriend(state, from)) {
+    trace(header.id, "ignored", `Ignored a payment proposal from ${shortId(from)}: not an accepted friend on this device.`);
+    return;
+  }
   const decline = (reason) =>
     ctx.later(() => sendNow(from, MessageType.ROUTED_DECLINE, { id: header.id, reason }));
   if (!(await verifyLeg(leg, { header, fromUserId: from, toUserId: state.user.id }))) {
+    trace(header.id, "declined", `Declined a payment proposal from ${nameOf(state, from)}: its IOU's signature didn't check out.`);
     decline(DeclineReason.DECLINED);
     return;
   }
@@ -645,6 +681,9 @@ const onPropose = async (state, ctx, from, payload) => {
     await proposeAsPayee(state, ctx, { from, header, leg, endpoint });
     return;
   }
+  // Another device of this user may hold the route: it answers, not this one.
+  if (hasOtherOwnDevice()) return;
+  trace(header.id, "unknown_route", `Declined a payment proposal from ${nameOf(state, from)}: it names no route through this device and isn't addressed to you (the route was forgotten after a reload or after a minute).`);
   decline(DeclineReason.UNKNOWN_ROUTE);
 };
 
@@ -692,7 +731,10 @@ const onReady = async (state, ctx, from, payload) => {
     if (from !== payment.next || payment.ready_passed) return;
     payment.ready_passed = true;
     ctx.changed();
-    ctx.later(() => sendNow(payment.prev, MessageType.ROUTED_READY, payload));
+    ctx.later(async () => {
+      const sent = await sendNow(payment.prev, MessageType.ROUTED_READY, payload);
+      trace(payment, "ready_passed", `The payee's answer to ${amountText(payment)} ${sent ? "passed back" : "couldn't be passed back"} to ${nameOf(state, payment.prev)}.`);
+    });
     return;
   }
   if (payment.role !== Role.PAYER || payment.status !== Status.PROPOSED) return;
@@ -703,11 +745,17 @@ const onReady = async (state, ctx, from, payload) => {
     payerId: state.user.id,
     ready: payload.ready,
   });
-  if (!valid) return;
+  if (!valid) {
+    trace(payment, "ignored", `An answer to ${amountText(payment)} came from ${nameOf(state, from)}, but its signature didn't check out.`);
+    return;
+  }
   if (Date.now() > payment.deadline_at) {
     await cancelAsPayer(state, ctx, payment, DeclineReason.EXPIRED);
     return;
   }
+  const how = from === payment.next ? `via ${nameOf(state, from)}` : "straight from them";
+  const afterS = ((Date.now() - payment.first_seen_at) / 1000).toFixed(1);
+  trace(payment, "ready", `${payment.payee_name || "The payee"} accepted ${amountText(payment)} (${how}) ${afterS} s after the proposal: committing.`);
   await commitAsPayer(state, ctx, payment);
 };
 
@@ -758,10 +806,9 @@ const applyOutcome = async (state, ctx, payment, outcome, proof, sender) => {
     if (payment.out_leg) appendOnce(state, payment.out_leg, payment.commit);
     if (payment.role === Role.PAYEE && payment.endpoint) appendOnce(state, payment.endpoint);
     const forward = { header: payment.header, commit: payment.commit };
-    for (const neighbour of [payment.prev, payment.next]) {
-      if (neighbour && neighbour !== sender) {
-        await queuePeerMessage(state, { toUserId: neighbour, type: MessageType.ROUTED_COMMIT, payload: forward });
-      }
+    const passTo = [payment.prev, payment.next].filter((neighbour) => neighbour && neighbour !== sender);
+    for (const neighbour of passTo) {
+      await queuePeerMessage(state, { toUserId: neighbour, type: MessageType.ROUTED_COMMIT, payload: forward });
     }
     if (late) {
       logRoutedEvent({
@@ -776,6 +823,9 @@ const applyOutcome = async (state, ctx, payment, outcome, proof, sender) => {
     ctx.later(async () => {
       emit(payment);
       notifyCommitted(state, payment);
+      // Also straight to every device of each neighbour: the outbox delivers
+      // to one, which may not be the one holding the payment.
+      for (const neighbour of passTo) await sendNow(neighbour, MessageType.ROUTED_COMMIT, forward);
       if (payment.role === Role.PAYEE && payment.payer_id) {
         await sendNow(payment.payer_id, MessageType.ROUTED_RECEIVED, { id: payment.id });
       }
@@ -793,15 +843,17 @@ const applyOutcome = async (state, ctx, payment, outcome, proof, sender) => {
   payment.held = [];
   payment.updated_at = Date.now();
   const forward = { header: payment.header, cancel: payment.cancel };
-  for (const neighbour of [payment.prev, payment.next]) {
-    if (neighbour && neighbour !== sender) {
-      await queuePeerMessage(state, { toUserId: neighbour, type: MessageType.ROUTED_CANCEL, payload: forward });
-    }
+  const passTo = [payment.prev, payment.next].filter((neighbour) => neighbour && neighbour !== sender);
+  for (const neighbour of passTo) {
+    await queuePeerMessage(state, { toUserId: neighbour, type: MessageType.ROUTED_CANCEL, payload: forward });
   }
   // A payment that had already failed here was logged then.
   if (wasSigned) logFailure(state, payment, reason || "abandoned");
   ctx.changed();
-  ctx.later(async () => emit(payment));
+  ctx.later(async () => {
+    emit(payment);
+    for (const neighbour of passTo) await sendNow(neighbour, MessageType.ROUTED_CANCEL, forward);
+  });
 };
 
 const onOutcome = async (state, ctx, from, payload, outcome) => {
@@ -842,6 +894,18 @@ export const handleRoutedMessage = (message) =>
     const from = message?.from_user_id;
     const payload = message?.payload && typeof message.payload === "object" ? message.payload : {};
     if (!from || from === state.user.id) return null;
+    // A message about a payment this device never saw. Relays copy messages
+    // to every device of a user, so only friends' messages are noted (the
+    // payee's direct answer and receipt reach the payer's other devices too).
+    const aboutUnknown =
+      ![MessageType.ROUTED_PROPOSE, MessageType.ROUTED_RECEIVED].includes(message.type) &&
+      typeof payload.id === "string" &&
+      !findPayment(state, payload.id) &&
+      acceptedFriend(state, from) &&
+      !hasOtherOwnDevice();
+    if (aboutUnknown) {
+      trace(payload.id, "unknown_payment", `Got ${message.type.replace("routed_", "a routed ")} from ${nameOf(state, from)} about a payment this device doesn't know.`);
+    }
     switch (message.type) {
       case MessageType.ROUTED_PROPOSE:
         await onPropose(state, ctx, from, payload);
