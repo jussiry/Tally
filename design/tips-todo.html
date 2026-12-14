@@ -29,7 +29,7 @@
 <body>
   <main class="page" data-status="reference">
     <h1>TODO</h1>
-    <p>Every <a href="tips.html">TIP</a> not yet implemented, most important first. On the local Design server (<code>npm run dev:design</code>) the boxes can be dragged, or moved with Alt+↑/↓, and the order is saved to <code>design/assets/tip-order.js</code>.</p>
+    <p>Every <a href="tips.html">TIP</a> not yet fully implemented, most important first. On the local Design server (<code>npm run dev:design</code>) the boxes can be dragged, or moved with Alt+↑/↓, and the order is saved to <code>design/assets/tip-order.js</code>.</p>
     <ol class="todo-list" id="todo-list" data-no-edit=""></ol>
     <p class="todo-status" id="todo-status" aria-live="polite" data-no-edit=""></p>
   </main>
@@ -38,7 +38,8 @@
   <script src="assets/design.js"></script>
   <script>
     /*
-     * Builds the TODO list from pages.js (every TIP with status "proposal") in
+     * Builds the TODO list from pages.js (every TIP with status "plan" or
+     * "partial") in
      * the order from tip-order.js. Reordering is on only where the Design dev
      * server injected DESIGN_AUTHORING, since only it can save the new order.
      */
@@ -48,7 +49,7 @@
       var canDrag = window.DESIGN_AUTHORING === true;
 
       var tips = (window.DESIGN_PAGES || []).filter(function (p) {
-        return p.group === "TIPs" && p.status === "proposal";
+        return p.group === "TIPs" && (p.status === "plan" || p.status === "partial");
       });
       var order = window.TIP_ORDER || [];
       var rank = function (p) {

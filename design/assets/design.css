@@ -9,8 +9,9 @@
  * source of truth.
  *
  * Status colour-coding is driven by [data-status] attributes authored in the
- * page markup: implemented (green), planned (blue), proposal (amber),
- * reference (neutral). Dark by default; light via prefers-color-scheme.
+ * page markup: implemented (green), partial — partly implemented (amber),
+ * plan (blue), reference (neutral). Sections of a partly implemented page can
+ * carry their own status too. Dark by default; light via prefers-color-scheme.
  */
 
 :root {
@@ -25,8 +26,8 @@
   --code-bg: #11161c;
 
   --st-implemented: #2FA84F;
-  --st-planned: #46b3ff;
-  --st-proposal: #D9A521;
+  --st-partial: #D9A521;
+  --st-plan: #46b3ff;
   --st-reference: #8a93a0;
 
   --sidebar-w: 272px;
@@ -259,7 +260,7 @@ body.is-resizing-layout .layout-splitter {
 }
 /* Reference is the default maturity for most pages, so its dot is noise rather
    than signal — hide it (keeping the slot so labels stay aligned) and let only
-   the meaningful statuses (implemented / planned / proposal) show a colour. */
+   the meaningful statuses (implemented / partial / plan) show a colour. */
 #toc a[data-status="reference"] .dot { background: transparent; }
 /* The truncation target is the label span, not the flex row itself — a flex
    container's own text-overflow doesn't apply to a bare text node sitting next
@@ -382,20 +383,20 @@ a.search-result.active { color: var(--text); background: var(--panel-2); font-we
 
 /* Matches highlighted in an opened document (search hit). */
 mark.search-hit {
-  background: color-mix(in srgb, var(--st-proposal) 42%, transparent);
+  background: color-mix(in srgb, var(--st-partial) 42%, transparent);
   color: inherit;
   border-radius: 2px;
   padding: 0 1px;
 }
 mark.search-hit.search-hit-first {
-  background: color-mix(in srgb, var(--st-proposal) 70%, transparent);
-  outline: 1px solid var(--st-proposal);
+  background: color-mix(in srgb, var(--st-partial) 70%, transparent);
+  outline: 1px solid var(--st-partial);
 }
 
 /* Status token mapping — usable on any element via [data-status]. */
 [data-status="implemented"] { --st: var(--st-implemented); }
-[data-status="planned"]     { --st: var(--st-planned); }
-[data-status="proposal"]    { --st: var(--st-proposal); }
+[data-status="partial"]     { --st: var(--st-partial); }
+[data-status="plan"]        { --st: var(--st-plan); }
 [data-status="reference"]   { --st: var(--st-reference); }
 
 /* ---- Status legend chips (used on the index page) --------------------- */
@@ -464,10 +465,22 @@ main.page[data-status] > h1::after {
   align-self: center;
 }
 main.page[data-status="implemented"] > h1::after { content: "implemented"; }
-main.page[data-status="planned"]     > h1::after { content: "planned"; }
-main.page[data-status="proposal"]    > h1::after { content: "proposal"; }
+main.page[data-status="partial"]     > h1::after { content: "partly implemented"; }
+main.page[data-status="plan"]        > h1::after { content: "plan"; }
 main.page[data-status="reference"]   > h1::after { content: "reference"; }
 main.page h2 { font-size: 19px; margin: 30px 0 10px; }
+/* A section's own status, on pages that are partly implemented: a dot before
+   the heading (and before its entry in the sidebar outline, see design.js). */
+main.page :is(h2, h3)[data-status]::before,
+#toc .outline-link[data-status]::before {
+  content: "";
+  display: inline-block;
+  width: 8px; height: 8px; border-radius: 50%;
+  margin-right: 8px;
+  vertical-align: 0.12em;
+  background: var(--st);
+}
+#toc .outline-link[data-status]::before { width: 6px; height: 6px; margin-right: 6px; vertical-align: 0.15em; }
 main.page h3 { font-size: 15px; margin: 22px 0 8px; }
 /* Clear the sticky topbar when an outline link jumps to a heading. */
 main.page h2, main.page h3, main.page h4 { scroll-margin-top: 16px; }
@@ -534,9 +547,9 @@ a {
 
 /* Banner on pages imported verbatim from Markdown, pending reconciliation. */
 .import-note {
-  border: 1px solid var(--st-proposal);
+  border: 1px solid var(--st-partial);
   color: var(--muted);
-  background: color-mix(in srgb, var(--st-proposal) 10%, transparent);
+  background: color-mix(in srgb, var(--st-partial) 10%, transparent);
   border-radius: 8px;
   padding: 8px 12px;
   margin: 0 0 18px;

@@ -80,6 +80,8 @@
       a.className = "outline-link";
       a.setAttribute("data-outline-id", h.id);
       a.setAttribute("data-depth", String(Number(h.tagName.slice(1)) - 2)); // h2->0
+      // A section's own status (partly implemented pages) shows as a dot here too.
+      if (h.dataset.status) a.setAttribute("data-status", h.dataset.status);
       a.textContent = h.textContent;
       li.appendChild(a);
       ul.appendChild(li);

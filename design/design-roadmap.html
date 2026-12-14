@@ -1,7 +1,8 @@
 <!--
   design-roadmap.html — the plan for the Design site itself ("the design of
   Design"). Kept inside Design so the site documents its own direction. Status:
-  proposal — decisions are made, but most of the build is still ahead.
+  partial — the static site is built; editing on the deployed copy and the
+  GraphEditor merge are still ahead.
 -->
 <!doctype html>
 <html lang="en">
@@ -12,7 +13,7 @@
   <link rel="stylesheet" href="assets/design.css" />
 </head>
 <body>
-  <main class="page" data-status="proposal">
+  <main class="page" data-status="partial">
     <h1>Design roadmap</h1>
 
     <p class="lede">
@@ -48,8 +49,8 @@
         page.</li>
       <li><strong>Status convention</strong> carried over from GraphEditor:
         <span class="tag" data-status="implemented">implemented</span>
-        <span class="tag" data-status="planned">planned</span>
-        <span class="tag" data-status="proposal">proposal</span>
+        <span class="tag" data-status="partial">partly implemented</span>
+        <span class="tag" data-status="plan">plan</span>
         <span class="tag" data-status="reference">reference</span>.</li>
       <li><strong>Migrate incrementally, don't block on merges.</strong> Bring
         existing docs in as-is, tag their status, cross-link, and reconcile
@@ -70,9 +71,9 @@
         <tr><td>Project-anatomy groups + collapsing nav</td><td><span class="tag" data-status="implemented">implemented</span></td></tr>
         <tr><td>GraphEditor opened from a page's <code>data-files</code></td><td><span class="tag" data-status="implemented">implemented</span></td></tr>
         <tr><td>Served at <code>/design</code> alongside the landing site</td><td><span class="tag" data-status="implemented">implemented</span></td></tr>
-        <tr><td>Cross-linking prose → glossary terms, sitewide</td><td><span class="tag" data-status="proposal">proposal</span></td></tr>
-        <tr><td>In-browser editing</td><td><span class="tag" data-status="proposal">proposal</span></td></tr>
-        <tr><td>Absorb GraphEditor under <code>design/graph/</code></td><td><span class="tag" data-status="proposal">proposal</span></td></tr>
+        <tr><td>Cross-linking prose → glossary terms, sitewide</td><td><span class="tag" data-status="partial">partly implemented</span></td></tr>
+        <tr><td>In-browser editing (local Design server only)</td><td><span class="tag" data-status="implemented">implemented</span></td></tr>
+        <tr><td>Absorb GraphEditor under <code>design/graph/</code></td><td><span class="tag" data-status="plan">plan</span></td></tr>
       </tbody>
     </table>
 
@@ -83,8 +84,9 @@
         <code>CLAUDE.md</code> points here.</li>
       <li><strong>In-browser editor.</strong> Edit a page's prose and save. The
         hard part is <em>persistence</em>: File System Access API for a local
-        author, or an authenticated write endpoint when deployed. The editing UI
-        (contenteditable on the semantic blocks) is the easy part. Deferred.</li>
+        author, or an authenticated write endpoint when deployed. <em>Done
+        locally:</em> the Design dev server (<code>design/scripts/serve.mjs</code>)
+        saves edits to the page source; the deployed copy stays read-only.</li>
       <li><strong>Absorb GraphEditor</strong> under <code>design/graph/</code>,
         sharing the shell, so a spec page can deep-link to the live dependency
         graph and back.</li>
