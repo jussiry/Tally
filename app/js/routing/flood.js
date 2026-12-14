@@ -103,6 +103,8 @@ export const search = async (ctx, { purpose, target, amount, currency, maxLegs }
   const query = { purpose, amount, currency };
 
   const found = [];
+  const startedAt = Date.now();
+  let firstReplyMs = null;
   /** @type {(value?: unknown) => void} */
   let finish = () => {};
   const done = new Promise((resolve) => {
@@ -115,9 +117,11 @@ export const search = async (ctx, { purpose, target, amount, currency, maxLegs }
     previous: null,
     ...query,
     passed: 0,
+    started_at: startedAt,
     expires_at: Date.now() + SEARCH_CACHE_MS,
     onFound: (route) => {
       found.push(route);
+      if (firstReplyMs === null) firstReplyMs = Date.now() - startedAt;
       if (!firstReplyTimer) firstReplyTimer = setTimeout(() => finish(), WINDOW_AFTER_FIRST_MS);
     },
   });
@@ -157,7 +161,17 @@ export const search = async (ctx, { purpose, target, amount, currency, maxLegs }
   if (search) search.onFound = null;
   // Fewest legs first; among equals, the earliest reply (stable sort).
   const routes = found.slice().sort((a, b) => a.legs - b.legs);
-  ctx.report({ kind: "searched", search_id: searchId, ...query, target, asked, offline, failed, routes: routes.length });
+  ctx.report({
+    kind: "searched",
+    search_id: searchId,
+    ...query,
+    target,
+    asked,
+    offline,
+    failed,
+    routes: routes.length,
+    first_reply_ms: firstReplyMs,
+  });
   return routes;
 };
 
@@ -169,10 +183,15 @@ const handleSearch = async (ctx, from, payload) => {
 
   pruneSearches();
   if (searches.has(searchId)) return;
-  if (!withinRateLimit(from)) return;
+  const query = { purpose, amount, currency };
+  const report = (outcome, extra = {}) =>
+    ctx.report({ kind: "handled", search_id: searchId, ...query, from, legs_left: legsLeft, outcome, ...extra });
+  if (!withinRateLimit(from)) {
+    report("rate_limited");
+    return;
+  }
 
   // Remembered before anything awaits, so a second copy is dropped.
-  const query = { purpose, amount, currency };
   searches.set(searchId, {
     previous: from,
     ...query,
@@ -182,11 +201,16 @@ const handleSearch = async (ctx, from, payload) => {
 
   const node = await ctx.loadNode();
   const rules = ctx.purposes.get(purpose);
-  if (!node || !rules) return;
-  if (!node.friends.some((friend) => friend.id === from)) return;
+  if (!node) return;
+  if (!rules) {
+    report("unknown_purpose");
+    return;
+  }
+  if (!node.friends.some((friend) => friend.id === from)) {
+    report("not_friend");
+    return;
+  }
   log(`Search ${short(searchId)} from ${short(from)}, ${legsLeft} leg(s) left`);
-  const report = (outcome, extra = {}) =>
-    ctx.report({ kind: "handled", search_id: searchId, ...query, from, legs_left: legsLeft, outcome, ...extra });
 
   if (!rules.canEnter(from, query, node.state)) {
     log(`Search ${short(searchId)} can't enter from ${short(from)}`);
@@ -256,7 +280,24 @@ const handleFound = async (ctx, from, payload) => {
   const { search_id: searchId, route_id: routeId, legs } = payload;
   if (typeof routeId !== "string" || !routeId || !Number.isSafeInteger(legs) || legs < 1) return;
   const search = searches.get(searchId);
-  if (!search || search.passed >= MAX_ROUTES_PER_SEARCH) return;
+  if (!search) {
+    // Every device of this user gets the reply; the search lives on one.
+    if (!ctx.hasOtherOwnDevice()) ctx.report({ kind: "found_unknown", search_id: searchId, from, legs });
+    return;
+  }
+  if (search.previous === null && !search.onFound) {
+    // The searcher already stopped waiting: this reply came too late.
+    ctx.report({
+      kind: "late_found",
+      search_id: searchId,
+      ...queryOf(search),
+      from,
+      legs: legs + 1,
+      after_ms: Date.now() - (search.started_at || Date.now()),
+    });
+    return;
+  }
+  if (search.passed >= MAX_ROUTES_PER_SEARCH) return;
   search.passed += 1;
 
   const query = queryOf(search);
@@ -265,6 +306,7 @@ const handleFound = async (ctx, from, payload) => {
     search.onFound?.({ route_id: routeId, first_hop: from, legs: legs + 1 });
     return;
   }
+  ctx.report({ kind: "handled", search_id: searchId, ...query, from: search.previous, via: from, outcome: "route_back" });
   await ctx.send(search.previous, MessageType.ROUTE_FOUND, {
     search_id: searchId,
     algorithm: ALGORITHM,

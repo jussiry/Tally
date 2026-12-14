@@ -76,6 +76,11 @@ const BUILT_IN_SCENARIOS = {
     "scenarios",
     "routed-payment.cjs"
   ),
+  "routed-multi-device": path.join(
+    __dirname,
+    "scenarios",
+    "routed-multi-device.cjs"
+  ),
 };
 
 const parseArgs = (argv) => {

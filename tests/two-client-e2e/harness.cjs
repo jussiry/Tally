@@ -73,7 +73,16 @@ const createTwoClientHarness = ({
   const serverEntry = path.join(repoRoot, "server", "server.js");
   const baseUrl = `http://${host}:${port}`;
 
-  let browser = null;
+  // One browser per engine. TEST_BROWSERS="alice=firefox,bob=chromium" runs
+  // the named clients (by label) in another engine than browserName, so
+  // mixed-browser setups (two browsers on one phone) can be reproduced.
+  const browsers = new Map();
+  const perLabel = new Map(
+    String(process.env.TEST_BROWSERS || "")
+      .split(",")
+      .map((pair) => pair.split("=").map((part) => part.trim().toLowerCase()))
+      .filter(([label, name]) => label && name)
+  );
   let serverProcess = null;
   let serverStartedByHarness = false;
   const serverLogs = [];
@@ -105,16 +114,33 @@ const createTwoClientHarness = ({
     await waitForServerReady(baseUrl, waitMs);
   };
 
-  const ensureBrowser = async () => {
-    if (!browser) {
-      const browserType = BROWSER_TYPES[browserName];
+  const ensureBrowser = async (label = "") => {
+    const name = perLabel.get(String(label).toLowerCase()) || browserName;
+    if (!browsers.has(name)) {
+      const browserType = BROWSER_TYPES[name];
       if (!browserType) {
-        throw new Error(`Unsupported browser: ${browserName}`);
+        throw new Error(`Unsupported browser: ${name}`);
       }
-      browser = await browserType.launch({ headless });
+      browsers.set(name, await browserType.launch({ headless }));
     }
 
-    return browser;
+    return browsers.get(name);
+  };
+
+  // TEST_CPU_THROTTLE="alice=6,bob=6" slows the named clients' CPU that many
+  // times (Chromium only), to act like a phone running two browsers at once.
+  const cpuThrottle = new Map(
+    String(process.env.TEST_CPU_THROTTLE || "")
+      .split(",")
+      .map((pair) => pair.split("=").map((part) => part.trim().toLowerCase()))
+      .filter(([label, rate]) => label && Number(rate) > 1)
+      .map(([label, rate]) => [label, Number(rate)])
+  );
+  const applyThrottle = async (label, context, page) => {
+    const rate = cpuThrottle.get(String(label).toLowerCase());
+    if (!rate) return;
+    const session = await context.newCDPSession(page);
+    await session.send("Emulation.setCPUThrottlingRate", { rate });
   };
 
   const getClient = (label) => {
@@ -142,12 +168,13 @@ const createTwoClientHarness = ({
 
   const createClient = async ({ label, userName = "", initScripts = [] } = {}) => {
     assert(label, "Client label is required");
-    await ensureBrowser();
+    const browser = await ensureBrowser(label);
 
     const context = await browser.newContext({
       viewport: DEFAULT_VIEWPORT,
     });
     const page = await context.newPage();
+    await applyThrottle(label, context, page);
     const consoleEntries = [];
 
     const client = {
@@ -181,12 +208,13 @@ const createTwoClientHarness = ({
   const createSeededClient = async ({ label, seed, hash = "balance", initScripts = [] } = {}) => {
     assert(label, "Client label is required");
     assert(seed && typeof seed === "object", "Seed state is required");
-    await ensureBrowser();
+    const browser = await ensureBrowser(label);
 
     const context = await browser.newContext({
       viewport: DEFAULT_VIEWPORT,
     });
     const page = await context.newPage();
+    await applyThrottle(label, context, page);
     const consoleEntries = [];
 
     const client = {
@@ -229,6 +257,7 @@ const createTwoClientHarness = ({
   const reopenClient = async (client, { hash = "friends" } = {}) => {
     await client.page.close();
     const page = await client.context.newPage();
+    await applyThrottle(client.label, client.context, page);
     client.page = page;
     attachPageListeners(client);
     await page.goto(`${baseUrl}/#${hash}`, {
@@ -417,9 +446,11 @@ const createTwoClientHarness = ({
     }
     clients.clear();
 
-    if (browser) {
+    for (const browser of browsers.values()) {
       await browser.close();
-      browser = null;
+    }
+    if (browsers.size) {
+      browsers.clear();
     }
 
     if (serverProcess && serverStartedByHarness) {

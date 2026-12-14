@@ -34,9 +34,11 @@ devices. The pseudo peer key `SELF_RELAY_PEER_KEY` stands for that path in
 the sync code, so hello/data handling is shared with the direct channel.
 
 **Ephemeral messages.** Routing (TIP-15) and routed payments (TIP-7) send
-messages that matter only now: `sendEphemeral` delivers one over an open
-data channel, else through the relays marked `ephemeral` so a relay drops it
-rather than keep it for an offline recipient. They never enter the outbox
+messages that matter only now: `sendEphemeral` delivers one to every device
+of the recipient, over each open data channel to them and through the relays
+marked `ephemeral` so a relay drops it rather than keep it for an offline
+recipient. The search or payment it concerns lives on one of their devices,
+so it must reach all; each device handles a message id once. They never enter the outbox
 (except a routed commit or cancel passed on, which routed/payments.js queues
 there itself). This is also how a payer and payee who aren't friends reach
 each other: a relay delivers an envelope to any key.
@@ -90,6 +92,7 @@ import {
   removeServerPresentPeer,
   clearServerPresentPeers,
   getServerPresentPeerIds,
+  getConnectedSelfDeviceIds,
 } from "./status.js";
 import {
   handleRoutingMessage,
@@ -188,6 +191,9 @@ const createRealtimeClient = () => {
   // Own devices a relay reports online, whether or not WebRTC connects them.
   const selfDevicesOnRelay = new Set();
   const seenRelaySyncIds = new Set();
+  // Ephemeral messages reach a device more than once (every open channel to
+  // it, plus the relays): each is handled once.
+  const seenEphemeralIds = new Set();
 
   // True when some own device is reachable only through the relay.
   const hasSelfDeviceWithoutChannel = () =>
@@ -671,17 +677,28 @@ const createRealtimeClient = () => {
       });
       return false;
     }
-    const directPeerKey = peerMesh.findOpenPeerKeyByUserId(toUserId);
-    if (directPeerKey && peerMesh.sendControlMessage(directPeerKey, envelope)) return true;
-    return signalingClient.queuePeerEnvelopeOnServer({ ...envelope, ephemeral: true });
+    // Every device of the recipient gets it: routing and payment state live
+    // on the one device that searched or signed, which may not be the device
+    // a channel happens to be open to. So it goes over every open channel to
+    // the user and through the relays as well, which reach their other
+    // devices; the receiver handles each message id once.
+    let sent = false;
+    peerMesh.forEachConnectedPeer(({ peerKey, peerUserId }) => {
+      if (peerUserId === toUserId && peerMesh.sendControlMessage(peerKey, envelope)) sent = true;
+    });
+    if (signalingClient.queuePeerEnvelopeOnServer({ ...envelope, ephemeral: true })) sent = true;
+    return sent;
   };
+
+  // Another device of this user is online (on a relay or over a channel).
+  const hasOtherOwnDevice = () => selfDevicesOnRelay.size > 0 || getConnectedSelfDeviceIds().length > 0;
 
   // Online now: an open data channel, or present at a relay.
   const isUserOnline = (userId) =>
     Boolean(userId) &&
     (Boolean(peerMesh.findOpenPeerKeyByUserId(userId)) || getServerPresentPeerIds().includes(userId));
 
-  setRoutingTransport({ send: sendEphemeral, isOnline: isUserOnline });
+  setRoutingTransport({ send: sendEphemeral, isOnline: isUserOnline, hasOtherOwnDevice });
 
   const flushOutbox = async () => {
     if (!currentSnapshot) {
@@ -958,6 +975,15 @@ const createRealtimeClient = () => {
         return;
     }
 
+    const isEphemeral =
+      (isRoutingMessageType(innerMessage.type) || isRoutedMessageType(innerMessage.type)) &&
+      typeof innerMessage.id === "string" &&
+      innerMessage.id.startsWith("eph_");
+    if (isEphemeral) {
+      if (seenEphemeralIds.has(innerMessage.id)) return;
+      if (seenEphemeralIds.size >= SEEN_RELAY_SYNC_IDS_LIMIT) seenEphemeralIds.clear();
+      seenEphemeralIds.add(innerMessage.id);
+    }
     if (isRoutingMessageType(innerMessage.type)) {
       if (scope === SCOPE_FRIEND) await handleRoutingMessage(innerMessage);
       return;

@@ -129,6 +129,16 @@ const snapshot = (client) =>
     };
   });
 
+// How messages travelled: data channels opened, and envelopes that came
+// through the relay instead, per client.
+const transportOf = (clients) =>
+  Object.fromEntries(
+    clients.map((client) => {
+      const count = (pattern) => client.consoleEntries.filter((entry) => pattern.test(entry.text)).length;
+      return [client.label, { channels_opened: count(/\[WebRTC\] Channel open/), via_relay: count(/Peer envelope received from server/) }];
+    })
+  );
+
 const paymentOf = (snap, id) => snap.payments.find((payment) => payment.id === id);
 
 // On failure, the clients' routing-related console lines say where it stopped.
@@ -271,6 +281,15 @@ const runPhases = async ({ assert, createSeededClient, harness }, clients) => {
       b2.log.some((entry) => entry.reason === "answered" && /friend Carol/.test(entry.text)),
       "Bob's log records answering for Carol"
     );
+    // Each device's Logs trace the payment's steps, so a failure on real
+    // devices can be followed from one to the next.
+    assert.ok(a1.log.some((entry) => entry.reason === "proposed"), "Alice's log: proposal sent");
+    assert.ok(a1.log.some((entry) => entry.reason === "ready" && / s after the proposal/.test(entry.text)), "Alice's log: Carol accepted");
+    assert.ok(b2.log.some((entry) => entry.reason === "passed_on" && /passed on to Carol/.test(entry.text)), "Bob's log: proposal passed on");
+    const c2 = await snapshot(carol);
+    const readyEntry = c2.log.find((entry) => entry.reason === "ready_sent");
+    assert.ok(readyEntry, "Carol's log: accepted");
+    assert.match(readyEntry.text, /Answer sent back via Bob, sent straight to Alice/, "…and both answers went out");
 
     // --- 3. Two €40 payments compete for Bob's €70 of room -----------------
     const routeA = await findRoute(alice, C, 4000);
@@ -409,6 +428,9 @@ const runPhases = async ({ assert, createSeededClient, harness }, clients) => {
     assert.equal(b5.holds.length, 0, "Bob holds nothing after the decline");
     assert.equal(b5.tallies[A], 9000, "a declined payment moves no tally");
 
-    return { payments: a5.payments.map((payment) => `${payment.amount} ${payment.status} ${payment.reason}`) };
+    return {
+      payments: a5.payments.map((payment) => `${payment.amount} ${payment.status} ${payment.reason}`),
+      transport: transportOf([alice, bob, carol]),
+    };
   }
 };
