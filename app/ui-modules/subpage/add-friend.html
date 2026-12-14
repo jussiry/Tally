@@ -22,9 +22,21 @@
               <use href="#icon-copy" />
             </svg>
           </button>
+          <button
+            class="add-friend-copy-button"
+            type="button"
+            data-action="toggle-my-key-qr"
+            aria-label="Show my QR code"
+            aria-expanded="false"
+            aria-controls="add-friend-my-key-qr"
+          >
+            <svg class="add-friend-copy-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <use href="#icon-qr-code" />
+            </svg>
+          </button>
         </span>
       </label>
-      <div class="add-friend-qr-display" data-bind="my-key-qr"></div>
+      <div class="add-friend-qr-display" id="add-friend-my-key-qr" data-bind="my-key-qr" hidden></div>
       <label class="form-field">
         <span class="form-label">Friends key</span>
         <span class="add-friend-key-display">

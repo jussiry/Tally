@@ -1,5 +1,5 @@
 /*
-This module binds the add-friend subpage. It manages the public-key form, the self-key copy field, the trust-limit toggle, and the dynamic visibility of the optional trust-limit input.
+This module binds the add-friend subpage. It manages the public-key form, the self-key copy field and its on-demand QR code, the trust-limit toggle, and the dynamic visibility of the optional trust-limit input.
 
 It keeps the add-friend form state local to the page, validates the entered public key, and handles lightweight clipboard/select interactions so routing code can handle persistence and navigation without duplicating DOM queries.
 @category ui
@@ -50,6 +50,7 @@ export const bindAddFriend = (root, data) => {
   const myKeyEl = root.querySelector('[data-bind="my-key"]');
   const copyMyKeyButtonEl = root.querySelector('[data-action="copy-my-key"]');
   const myKeyQrEl = root.querySelector('[data-bind="my-key-qr"]');
+  const toggleMyKeyQrEl = root.querySelector('[data-action="toggle-my-key-qr"]');
   const friendKeyEl = root.querySelector('[data-bind="friend-key"]');
   const friendKeyErrorEl = root.querySelector('[data-bind="friend-key-error"]');
   const scanQrButtonEl = root.querySelector('[data-action="scan-qr"]');
@@ -145,8 +146,11 @@ export const bindAddFriend = (root, data) => {
   });
   syncSubmitState();
 
-  // --- QR code generation ---
-  if (myKeyQrEl && userPublicKey) {
+  // --- QR code of my key: hidden until its button is pressed, drawn on first show ---
+  let myKeyQrRequested = false;
+  const renderMyKeyQr = () => {
+    if (myKeyQrRequested || !myKeyQrEl || !userPublicKey) return;
+    myKeyQrRequested = true;
     loadVendorScript("dist/js/vendor/qrcode.js", "QRCode").then((QRCode) => {
       const canvas = document.createElement("canvas");
       QRCode.toCanvas(canvas, encodeAddFriendUri(userPublicKey, { name: userName, relays: userRelayUrls }), {
@@ -158,7 +162,14 @@ export const bindAddFriend = (root, data) => {
     }).catch(() => {
       // QR generation failed silently — key can still be copied
     });
-  }
+  };
+  toggleMyKeyQrEl?.addEventListener("click", () => {
+    const show = myKeyQrEl.hidden;
+    myKeyQrEl.hidden = !show;
+    toggleMyKeyQrEl.setAttribute("aria-expanded", String(show));
+    toggleMyKeyQrEl.setAttribute("aria-label", show ? "Hide my QR code" : "Show my QR code");
+    if (show) renderMyKeyQr();
+  });
 
   // --- QR code scanning ---
   let html5Qrcode = null;

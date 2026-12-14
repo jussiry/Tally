@@ -61,10 +61,21 @@
   display: none;
 }
 
+/* Shown on demand under My key: closer to it than to Friends key below, so it
+   reads as part of My key (the form's 16px gap is pulled in above, added to below). */
 .add-friend-qr-display {
   display: flex;
   justify-content: center;
-  padding: 4px 0;
+  margin: -10px 0 8px;
+}
+
+.add-friend-qr-display[hidden] {
+  display: none;
+}
+
+.add-friend-copy-button[aria-expanded="true"] {
+  background: var(--accent-strong);
+  color: #fff;
 }
 
 .add-friend-qr-display canvas {
