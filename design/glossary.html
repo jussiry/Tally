@@ -288,11 +288,14 @@
         See the <a href="spec-ledger.html#format-evolution">Ledger
         spec</a> §10.</dd>
 
-      <dt id="routing-budget"><a class="term-self" href="#routing-budget">Routing budget</a></dt>
-      <dd>Proposed: a binding promise that up to a set amount may be routed
-        from one friend onward through you while you can't be reached. Unlike
-        the informal <a href="#trust-limit">trust limit</a> it is consumed by
-        use and never refills. See
+      <dt id="pre-approved-limit"><a class="term-self" href="#pre-approved-limit">Pre-approved limit, Allowance</a></dt>
+      <dd>Proposed: how much may be routed through you, coming from one
+        friend, while your app can't sign — agreed with that friend like the
+        <a href="#trust-limit">trust limit</a> and no larger than it. You split
+        your side into <em>allowances</em>, one for each friend of yours the
+        payment may go on to. Each of those friends keeps the count of their
+        own allowance and refuses anything beyond it. An allowance is used up
+        and renewed by your app when it is online. See
         <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</dd>
 
       <dt id="currency"><a class="term-self" href="#currency">Currency</a></dt>
@@ -337,6 +340,17 @@
       <dd>A remote endpoint the client connects to: a friend's device, or one of
         the user's <em>own</em> other devices. Keyed by
         <code>(userId, deviceId)</code>.</dd>
+
+      <dt id="device-state"><a class="term-self" href="#device-state">Online, Asleep, Unreachable</a></dt>
+      <dd>Whether a device can sign right now, which decides how it takes
+        part in a <a href="#routed-payment">routed payment</a>. <em>Online</em>:
+        the app is open and connected. <em>Asleep</em>: the app is closed, but
+        a push can wake its service worker, which always shows a notification.
+        <em>Unreachable</em>: no network, or nothing can wake it. Asleep and
+        unreachable devices are both "offline" in everyday speech; the Design
+        pages keep them apart. See
+        <a href="tip-7-routed-payments.html#asleep-and-unreachable-hops">TIP-7</a>
+        and <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</dd>
 
       <dt id="device-id" data-files="js/models/data-model.ts js/peer/client.js js/signaling/socket-client.js"><a class="term-self" href="#device-id">Device id</a></dt>
       <dd>A stable identifier the client generates for itself on first start and

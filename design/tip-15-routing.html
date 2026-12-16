@@ -60,7 +60,7 @@ route_found {
 <p>The searcher collects routes for a short window, until 1 second after the first reply or 5 seconds in all. It takes the one with the fewest legs, and the earliest of those. No reply means no route.</p>
 <p>Route state is kept in memory only, for about a minute (<code>route_id → { previous, next, purpose, amount, currency }</code>). A reload forgets it, which only means searching again. Route state also pins a route to <em>one device</em>. When a user has several devices online, each may receive the search, but only the device that answered knows the <code>route_id</code>, and the others ignore later messages for it.</p>
 <h3>Online only</h3>
-<p>Version 1 forwards only to friends who are online now, connected directly or present at a relay. That matches TIP-7 version 1, where every hop must be online to sign. Offline hops are <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</p>
+<p>Version 1 forwards only to friends who are online now, connected directly or present at a relay. That matches TIP-7 version 1, where every hop must be online to sign. A friend who is <a href="glossary.html#device-state">asleep or unreachable</a> can still be passed through with <a href="tip-9-offline-intermediaries.html">TIP-9</a>: the friend before them forwards the search on their behalf, to the friends they pre-approved.</p>
 <h3>Size</h3>
 <p>A route has at most 3 legs (payer → B → C → payee), so a search is forwarded at most twice. With 20 friends each, that is a few hundred small messages, once, which is fine for a small network. The hop limit is a constant and can grow.</p>
 <hr />
@@ -79,7 +79,7 @@ route_found {
 <p>Searches for growing amounts would reveal how much trust lies along the edges near a node. Nodes therefore rate-limit searches per friend, and a search reaches only friends of friends.</p>
 <p><em>Later:</em> round the searched amount up to a coarse step, so that it says less.</p>
 <hr />
-<h2 data-status="plan">Several devices: one routing device</h2>
+<h2 id="several-devices-one-routing-device" data-status="plan">Several devices: one routing device</h2>
 <p><strong>Initial plan, to be checked again before implementing.</strong> It leans on routing from a closed app (<a href="tip-7-routed-payments.html">TIP-7</a> §Waking a closed app), which doesn't exist yet, and what that turns out to be able to do may change it.</p>
 <p><strong>The problem.</strong> Today every online device of a user may answer a search that passes through them, and each keeps its own holds. Two payments at once through two devices of the same friend could together pass that friend's trust limit, and a device that takes over doesn't know what the others have promised.</p>
 <p><strong>The rule.</strong> Every device still receives routing messages (§Implementation notes), but only one, the user's <em>routing device</em>, answers searches passing through. The others ignore them, and pay and receive as usual. It is chosen beforehand, not per search, so a search isn't slowed by the user's devices agreeing, and the holds stay in one place.</p>
