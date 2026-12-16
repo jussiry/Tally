@@ -62,7 +62,7 @@ wrap_key   = WebAuthn PRF output from a passkey (optional)       → wraps the s
 <div class="table-scroll"><table><thead><tr><th>Job</th><th>Needs</th><th>While locked</th></tr></thead><tbody>
 <tr><td>Notification text from the push hint (<a href="tip-5-os-notifications.html">TIP-5</a>)</td><td>Today the private key, to decrypt the NIP-44 hint</td><td>See options below</td></tr>
 <tr><td>App-icon badge</td><td>A count kept in clear</td><td>Unchanged</td></tr>
-<tr><td>Signing as a routed-payment hop (<a href="tip-7-routed-payments.html">TIP-7</a>, future)</td><td>The identity key</td><td>Declines, as TIP-7 already specifies for a locked key. <a href="tip-9-offline-intermediaries.html">TIP-9</a> budgets cover hops that can't sign.</td></tr>
+<tr><td>Signing as a routed-payment hop (<a href="tip-7-routed-payments.html">TIP-7</a>, future)</td><td>The identity key</td><td>Declines, as TIP-7 already specifies for a locked key. <a href="tip-9-offline-intermediaries.html">TIP-9</a> allowances, signed while unlocked, cover hops that can't sign.</td></tr>
 </tbody></table></div>
 <p>Giving the worker the data key in any form that survives between pushes means storing it unprotected, which undoes the lock. The only question is therefore how to give notifications their text without it.</p>
 <h3>Option A — generic notifications while locked (first)</h3>
