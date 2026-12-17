@@ -2,17 +2,20 @@
 End-to-end test of defaulting on a friendship and bringing it back, through
 the friend-page UI:
 
-  1. Alice owes Bob €20 and defaults on it with a note. Both sides end up with
-     a deactivated friendship: listed under "Deactivated connections", out of the
-     totals, with the default notice and the note on the friend page.
+  1. Alice owes Bob €20 and $5, Bob owes Alice 3 hours. Alice defaults with a
+     note: one action covering every currency, defaulting on what she owes and
+     absolving the hours, and the popup and notice name all three. Both sides
+     end up with a deactivated friendship: listed under "Deactivated
+     connections", out of the totals, with the default notice and the note on
+     the friend page.
   2. Bob deletes his history with Alice. His friend record and every ledger
      entry with her are gone.
   3. A reactivation suggestion whose history was tampered with (one record's
      amount changed, so its signature no longer matches) is rejected: Bob gets
      no friend record back.
   4. Alice suggests reactivation for real. Her history comes with it, so Bob,
-     who deleted his, sees Alice again as a deactivated friend with the €20
-     rebuilt from verified records and an incoming suggestion.
+     who deleted his, sees Alice again as a deactivated friend with all three
+     tallies rebuilt from verified records and an incoming suggestion.
   5. Bob accepts. Both friendships are active again, the €20 counts in both
      totals, and a new record moves the tally as usual.
 
@@ -24,13 +27,20 @@ const { ALICE, BOB, buildPairedFriendsFixtures } = require("../fixtures/paired-f
 const PAGE = ".page-view.is-active";
 const NOTE = "Lost my job, sorry Bob";
 
-const createTransaction = (client, friendId, amount) =>
+// The client's user records that they owe the friend `amount`.
+const createTransaction = (client, friendId, amount, currency = "EUR") =>
   client.page.evaluate(
-    async ([id, value]) => {
+    async ([id, value, code]) => {
       const { createTransaction } = await import("/dist/js/commands/transaction.js");
-      await createTransaction({ friendId: id, amount: value, message: "" });
+      await createTransaction({ friendId: id, amount: value, message: "", currency: code });
     },
-    [friendId, amount]
+    [friendId, amount, currency]
+  );
+
+const formatIn = (client, amount, currency) =>
+  client.page.evaluate(
+    async ([value, code]) => (await import("/dist/js/money.js")).formatAmount(value, code),
+    [amount, currency]
   );
 
 const readFriend = (client, friendId) =>
@@ -87,13 +97,22 @@ module.exports = {
     await helpers.waitForPeerConnectionCount(alice, "1");
     await createTransaction(alice, bobId, 20);
     await waitForFriend(bob, aliceId, "friend && friend.tally === 2000", timeout);
+    await createTransaction(alice, bobId, 5, "USD");
+    await waitForFriend(bob, aliceId, "friend && friend.tallies.USD === 500", timeout);
+    await createTransaction(bob, aliceId, 3, "HOUR");
+    await waitForFriend(alice, bobId, "friend && friend.tallies.HOUR === 300", timeout);
+    const hoursText = await formatIn(alice, 300, "HOUR");
 
     // 1. Alice defaults through the danger button, with a note.
     await helpers.navigateHash(alice, `friend/${bobId}`, `${PAGE} [data-action="friend-danger-action"]`);
     assert.equal(await activeLabel(alice, '[data-bind="friend-danger-label"]'), "Default on tally");
     await alice.page.click(`${PAGE} [data-action="friend-danger-action"]`);
     const modalBody = await alice.page.locator(".confirm-modal-body").innerText();
-    assert.ok(modalBody.includes("owe Bob €20.00"), `Modal names the friend: ${modalBody}`);
+    assert.ok(modalBody.includes("owe Bob €20.00 and $5.00"), `Modal names every currency owed: ${modalBody}`);
+    assert.ok(
+      modalBody.includes(`Bob owes you ${hoursText}, which this also absolves`),
+      `Modal names what is absolved: ${modalBody}`
+    );
     assert.ok(!modalBody.includes("{friendName}"), "No raw placeholder in the modal");
     await alice.page.fill('[data-bind="confirm-modal-input"]', NOTE);
     await holdConfirm(alice);
@@ -109,7 +128,15 @@ module.exports = {
     // Bob's friend page: history only, with the notice on top.
     await helpers.navigateHash(bob, `friend/${aliceId}`, `${PAGE} [data-section="default-info"]:not([hidden])`);
     const infoText = await activeText(bob, '[data-section="default-info"]');
-    assert.ok(infoText.includes("Alice defaulted on €20.00 on "), `Default notice: ${infoText}`);
+    assert.ok(
+      infoText.includes(`Alice defaulted on €20.00 and $5.00 and absolved your tally of ${hoursText} on `),
+      `Default notice names every currency: ${infoText}`
+    );
+    assert.deepEqual(
+      bobAfterDefault.friend.default_info.tallies.map((t) => `${t.amount} ${t.currency}`).sort(),
+      ["-2000 EUR", "-500 USD", "300 HOUR"].sort(),
+      "The default records every currency's tally, from Alice's side"
+    );
     assert.ok(infoText.includes(NOTE), `Default note shown: ${infoText}`);
     assert.equal(await activeLabel(bob, '[data-bind="friend-label"]'), "Historic records with Alice");
     assert.equal(await bob.page.locator(`${PAGE} [data-action="send"]`).count(), 0, "No send button");
@@ -180,7 +207,9 @@ module.exports = {
     );
     const bobRestored = (await readFriend(bob, aliceId)).friend;
     assert.equal(bobRestored.tally, 2000, "Tally rebuilt from Alice's history");
-    assert.equal(bobRestored.transactions.length, 1);
+    assert.equal(bobRestored.tallies.USD, 500, "Dollars rebuilt too");
+    assert.equal(bobRestored.tallies.HOUR, -300, "Hours rebuilt too");
+    assert.equal(bobRestored.transactions.length, 3);
     assert.equal(bobRestored.default_info.note, NOTE, "The default notice came back with the history");
 
     // 5. Bob accepts.

@@ -41,7 +41,7 @@ import {
   isDeactivatedFriendshipStatus,
 } from "../../js/utils/friendships.js";
 import { formatDate } from "../../js/ui/format.js";
-import { HOME_CURRENCY, formatAmount, getCurrency, isDefinedCurrency, isKnownCurrency } from "../../js/money.js";
+import { formatAmount, getCurrency, isDefinedCurrency, isKnownCurrency } from "../../js/money.js";
 import { getTrustLimit } from "../../js/utils/trust-limits.js";
 import { setActiveCurrency } from "../../js/commands/currency.js";
 import { setAmount } from "../../js/ui/amount.js";
@@ -153,24 +153,34 @@ const formatDefaultDate = (iso) => {
   return parsed.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 };
 
+/** "€20.00, $5.00 and 3 🧽": amounts of several currencies, largest first. */
+const listAmounts = (entries) => {
+  const texts = [...entries]
+    .sort((left, right) => Math.abs(right.amount) - Math.abs(left.amount))
+    .map(({ amount, currency }) => formatAmount(amount, currency));
+  return texts.length > 1 ? `${texts.slice(0, -1).join(", ")} and ${texts.at(-1)}` : texts[0] ?? "";
+};
+
+/** A friend's non-zero tallies split by sign, as `{currency, amount}` lists. */
+const splitTallies = (entries) => ({
+  owed: entries.filter((entry) => entry.amount < 0),
+  owing: entries.filter((entry) => entry.amount > 0),
+});
+
 // The default notice, from this user's side. The tallies are the author's at
-// the time: negative when the author owed. Part 1 names the home currency's.
+// the time, in every currency: negative where the author owed (defaulted),
+// positive where the author was owed (absolved). A default covers them all.
 const describeDefault = (info, friendName) => {
   if (!info) return "This friend connection is deactivated.";
-  const tally = info.tallies.find((money) => money.currency === HOME_CURRENCY)?.amount ?? 0;
-  const amount = formatAmount(tally);
+  const { owed, owing } = splitTallies(info.tallies || []);
   const date = formatDefaultDate(info.created_at);
-  const text = info.is_mine
-    ? tally < 0
-      ? `You defaulted on ${amount}`
-      : tally > 0
-      ? `You absolved ${friendName}'s tally of ${amount}`
-      : "You deactivated this friend connection"
-    : tally < 0
-    ? `${friendName} defaulted on ${amount}`
-    : tally > 0
-    ? `${friendName} absolved your tally of ${amount}`
-    : `${friendName} deactivated this friend connection`;
+  const who = info.is_mine ? "You" : friendName;
+  const whose = info.is_mine ? `${friendName}'s` : "your";
+  const parts = [
+    owed.length ? `defaulted on ${listAmounts(owed)}` : "",
+    owing.length ? `absolved ${whose} tally of ${listAmounts(owing)}` : "",
+  ].filter(Boolean);
+  const text = parts.length ? `${who} ${parts.join(" and ")}` : `${who} deactivated this friend connection`;
   return date ? `${text} on ${date}.` : `${text}.`;
 };
 
@@ -277,22 +287,27 @@ export const bindFriendDetail = (root, data, friendId) => {
   const friendFirstName = friendName.split(/\s+/)[0] || friendName;
   // The page shows the active currency's figures (TIP-11; view-model.js).
   const currency = data.totals.currency;
-  const tally = friend?.tally ?? 0;
   const isOnline = getConnectedPeerIds().includes(friendId);
   const isRelay = !isOnline && getServerPresentPeerIds().includes(friendId);
   const isDeactivated = isDeactivatedFriendshipStatus(friendshipStatus);
   // Accepted and deactivated friendships both have records to show.
   const hasRecords = isAcceptedFriendshipStatus(friendshipStatus) || isDeactivated;
-  const tallyText = formatAmount(tally, currency);
+  // Defaulting covers every currency at once (commands/friendship-default.js),
+  // so the label and text name all of them, not just the active one.
+  const { owed, owing } = splitTallies(
+    Object.entries(friend?.tallies || {}).map(([code, amount]) => ({ currency: code, amount }))
+  );
+  const owedText = listAmounts(owed);
+  const owingText = listAmounts(owing);
   const friendDangerActionLabel = isDeactivated
     ? "Delete history"
-    : tally > 0 ? "Absolve tally" : tally < 0 ? "Default on tally" : "Deactivate friend connection";
+    : owed.length ? "Default on tally" : owing.length ? "Absolve tally" : "Deactivate friend connection";
   const friendDangerBody = isDeactivated
     ? `This deletes your records with ${friendName} from this device and your other devices. **After this you can't restore the friendship yourself.**\n\nIf ${friendName} keeps their copy, they can still suggest reactivating it, and their copy of the records comes back with the suggestion.`
-    : tally > 0
-    ? `${friendName} currently **owes you ${tallyText}**. This action will absolve ${friendName} and also deactivate your friend connection, stopping any activity between you two.\n\nIf you want to reset the tally without deactivating the connection, you can do this by sending them ${tallyText}.\n\nIt is still possible to reactivate the friend connection and this tally later, if both of you agree to do so.`
-    : tally < 0
-    ? `You currently **owe ${friendName} ${tallyText}**. Resetting the tally can damage your friendship badly. It is strongly recommended to talk this through with ${friendName} before taking this step.\n\nThis action also stops any activity between you two. Though if both of you agree, the friend connection and current tally can be reactivated later.`
+    : owed.length
+    ? `You currently **owe ${friendName} ${owedText}**.${owing.length ? ` ${friendName} owes you ${owingText}, which this also absolves.` : ""} Resetting the tally can damage your friendship badly. It is strongly recommended to talk this through with ${friendName} before taking this step.\n\nThis action also stops any activity between you two. Though if both of you agree, the friend connection and current tally can be reactivated later.`
+    : owing.length
+    ? `${friendName} currently **owes you ${owingText}**. This action will absolve ${friendName} and also deactivate your friend connection, stopping any activity between you two.\n\nIf you want to reset the tally without deactivating the connection, you can do this by sending them ${owingText}.\n\nIt is still possible to reactivate the friend connection and this tally later, if both of you agree to do so.`
     : `With this action, you deactivate your friend connection to ${friendName}, stopping any activity between you two. The record history will remain visible on this page.\n\nThe friend connection can be reactivated later if both of you agree to do so.`;
 
   if (titleEl) {
