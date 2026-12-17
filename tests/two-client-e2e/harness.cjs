@@ -5,6 +5,7 @@ The harness stays intentionally generic: scenarios receive low-level client hand
 */
 
 const assert = require("node:assert/strict");
+const net = require("node:net");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 const { chromium, firefox, webkit } = require("playwright");
@@ -62,6 +63,17 @@ const waitForServerReady = async (baseUrl, timeoutMs = DEFAULT_WAIT_MS) => {
   throw new Error(`Timed out waiting for server at ${baseUrl}`);
 };
 
+// Whether something already accepts connections on host:port.
+const isPortInUse = (host, port) =>
+  new Promise((resolve) => {
+    const socket = net.connect({ host, port });
+    socket.once("connect", () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.once("error", () => resolve(false));
+  });
+
 const createTwoClientHarness = ({
   host = DEFAULT_HOST,
   port = DEFAULT_PORT,
@@ -93,6 +105,17 @@ const createTwoClientHarness = ({
       return;
     }
 
+    // A server already on the port would answer the readiness check while ours
+    // dies with EADDRINUSE, and the run would quietly test someone else's
+    // server: another worktree's build, shared with another run whose clients
+    // use the same fixed identities, so the two runs cross-talk.
+    if (await isPortInUse(host, port)) {
+      throw new Error(
+        `Port ${port} is already in use (another e2e run, or devAll's landing site). ` +
+          "Stop it, or run on a free port with --port <n> or TEST_PORT=<n>."
+      );
+    }
+
     serverProcess = spawn(process.execPath, [serverEntry], {
       cwd: repoRoot,
       env: {
@@ -111,7 +134,13 @@ const createTwoClientHarness = ({
       serverLogs.push(String(chunk));
     });
 
-    await waitForServerReady(baseUrl, waitMs);
+    const exitedEarly = new Promise((_, reject) => {
+      serverProcess.once("exit", (code, signal) => {
+        reject(new Error(`Test server exited (${signal || `code ${code}`}) before it was ready:\n${serverLogs.join("")}`));
+      });
+    });
+    exitedEarly.catch(() => {});
+    await Promise.race([waitForServerReady(baseUrl, waitMs), exitedEarly]);
   };
 
   const ensureBrowser = async (label = "") => {
@@ -321,6 +350,44 @@ const createTwoClientHarness = ({
     await delay(1000);
   };
 
+  // Runs an export of /dist/js/commands/index.js in the page, fire-and-poll.
+  // Awaiting the command's promise inside page.evaluate fails now and then in
+  // Chromium with a protocol error that Playwright reports as "Execution
+  // context was destroyed, most likely because of a navigation." although no
+  // navigation happens and the command still completes. Keeping the promise
+  // on window and polling a flag avoids that.
+  let commandSeq = 0;
+  const runCommand = async (client, name, ...args) => {
+    const key = `__e2eCommand${++commandSeq}`;
+    await client.page.evaluate(
+      ({ key, name, args }) => {
+        const slot = { done: false, error: null };
+        window[key] = slot;
+        slot.promise = import("/dist/js/commands/index.js")
+          .then((commands) => {
+            if (typeof commands[name] !== "function") {
+              throw new Error(`commands/index.js has no export '${name}'`);
+            }
+            return commands[name](...args);
+          })
+          .then(
+            () => { slot.done = true; },
+            (error) => { slot.error = String(error?.stack || error); }
+          );
+      },
+      { key, name, args }
+    );
+    await client.page.waitForFunction((key) => window[key] && (window[key].done || window[key].error), key, {
+      timeout: waitMs,
+    });
+    const error = await client.page.evaluate((key) => {
+      const { error } = window[key];
+      delete window[key];
+      return error;
+    }, key);
+    if (error) throw new Error(`${client.label} ${name} failed: ${error}`);
+  };
+
   const readMyKey = async (client) => {
     await navigateHash(client, "add-friend", '[data-bind="my-key"]');
     return client.page.inputValue('[data-bind="my-key"]');
@@ -453,11 +520,13 @@ const createTwoClientHarness = ({
       browsers.clear();
     }
 
-    if (serverProcess && serverStartedByHarness) {
-      serverProcess.kill("SIGTERM");
-      await new Promise((resolve) => {
+    const running = serverProcess && serverProcess.exitCode === null && serverProcess.signalCode === null;
+    if (running && serverStartedByHarness) {
+      const exited = new Promise((resolve) => {
         serverProcess.once("exit", resolve);
       });
+      serverProcess.kill("SIGTERM");
+      await exited;
     }
 
     serverProcess = null;
@@ -484,6 +553,7 @@ const createTwoClientHarness = ({
       clickNav,
       reloadClient,
       reopenClient,
+      runCommand,
       readMyKey,
       submitFriendRequest,
       waitForFriendRows,

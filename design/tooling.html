@@ -85,7 +85,13 @@
         engine, and <code>TEST_CPU_THROTTLE="alice=6,bob=6"</code> slows clients'
         CPU (Chromium only), to act like two browsers sharing one phone. The
         tests use <code>app/dist</code> as built: run <code>npm run build</code>
-        first when no dev server is rebuilding it.</li>
+        first when no dev server is rebuilding it. A run refuses to start when
+        its port (3001, or <code>--port</code>) is already taken: two runs on one
+        server would cross-talk, since the fixtures share identities. Scenarios
+        call commands through <code>helpers.runCommand</code>, which polls
+        instead of awaiting inside <code>page.evaluate</code>: Chromium now and
+        then drops that awaited promise, and Playwright reports it as
+        "Execution context was destroyed" with no navigation behind it.</li>
     </ul>
     <p>
       Performance notes, chiefly the cost of secp256k1 in JavaScript:

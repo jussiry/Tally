@@ -37,26 +37,9 @@ const BOB_IOU_AMOUNT = 25;
 const CAROL_IOU_AMOUNT = 15;
 
 // ---------------------------------------------------------------------------
-// Page-side helpers: drive command modules directly via dynamic import so we
-// can orchestrate multi-user flows without routing through three different UIs.
+// Page-side helpers: commands run through helpers.runCommand (fire-and-poll,
+// see harness.cjs), so one script can drive three users without their UIs.
 // ---------------------------------------------------------------------------
-
-const callData = async (client, fnName, ...args) => {
-  return client.page.evaluate(
-    async ({ name, params }) => {
-      const mod = await import("/dist/js/commands/index.js");
-      const fn = mod[name];
-      if (typeof fn !== "function") {
-        throw new Error(`commands/index.js has no export '${name}'`);
-      }
-      const result = await fn(...params);
-      // Most command mutators return a view; strip it so we only serialize
-      // small payloads across the Playwright bridge.
-      return result == null ? null : true;
-    },
-    { name: fnName, params: args }
-  );
-};
 
 const readSnapshot = async (client) => {
   return client.page.evaluate(async () => {
@@ -104,6 +87,7 @@ const waitForCondition = async (predicate, { timeoutMs = 15000, intervalMs = 250
 module.exports = {
   name: "trio-recovery",
   run: async ({ assert, createSeededClient, helpers, harness }) => {
+    const callData = helpers.runCommand;
     const setupStart = Date.now();
     const fixtures = buildSoloFixtures();
     // buildSoloFixtures only returns alice + bob; build carol's solo state
