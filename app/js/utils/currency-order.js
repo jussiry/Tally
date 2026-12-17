@@ -5,7 +5,8 @@ The order the currency chooser offers currencies in (TIP-11 §In the UI).
    in whole units (€50 before 0.001 ₿), since there is no rate between
    currencies to compare them by.
 2. Currencies friends use and share, the one shared by most friends first.
-3. The rest of the standard currencies: money.ts CURRENCY_PRESET_ORDER, then
+3. Currencies this user defined, not yet in use.
+4. The rest of the standard currencies: money.ts CURRENCY_PRESET_ORDER, then
    every other one by code.
 
 On the Record and Request pages the currencies of the people in the sentence
@@ -73,11 +74,12 @@ export const standardCurrencyOrder = () => Object.keys(STANDARD_CURRENCIES).sort
  * @param {{
  *   tallies?: Record<string, CurrencyTally>,
  *   shared?: Record<string, number>,
+ *   defined?: string[],
  *   first?: string[],
  * }} input
  * @returns {string[]}
  */
-export const orderCurrencies = ({ tallies = {}, shared = {}, first = [] } = {}) => {
+export const orderCurrencies = ({ tallies = {}, shared = {}, defined = [], first = [] } = {}) => {
   const seen = new Set();
   const out = [];
   const add = (code) => {
@@ -88,6 +90,7 @@ export const orderCurrencies = ({ tallies = {}, shared = {}, first = [] } = {}) 
   first.forEach(add);
   currenciesWithTally(tallies).forEach(add);
   currenciesShared(shared).forEach(add);
+  defined.forEach(add);
   standardCurrencyOrder().forEach(add);
   return out;
 };

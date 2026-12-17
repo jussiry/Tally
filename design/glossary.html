@@ -300,8 +300,8 @@
 
       <dt id="currency"><a class="term-self" href="#currency">Currency</a></dt>
       <dd>The unit an IOU is measured in — a standard one such as EUR, an
-        hour or bitcoin, or (proposed) one a user defines, whose definition
-        says what one unit means and never changes. Every IOU counts at face
+        hour or bitcoin, or a <a href="#defined-currency">defined currency</a>,
+        whose definition says what one unit means and never changes. Every IOU counts at face
         value, with a <a href="#tally">tally</a> per friend and currency. See
         <a href="tip-11-currencies.html">TIP-11</a>.</dd>
 
@@ -310,6 +310,16 @@
         amounts start in: the one picked last in any <em>currency
         chooser</em>, the button with a currency and its menu. Kept per
         device. See <a href="tip-11-currencies.html#in-the-ui">TIP-11 §In the UI</a>.</dd>
+
+      <dt id="defined-currency"><a class="term-self" href="#defined-currency">Defined currency, Private currency</a></dt>
+      <dd>A currency someone defined: a short symbol, the smallest step and
+        what one unit is. Its id is the hash of that text
+        (<code>cur_…</code>), so the same text anywhere is the same currency
+        and nobody can change it. Definitions travel to anyone who holds a
+        record in the currency. A <em>private currency</em> is one with
+        sharing switched off: it isn't announced to friends, so it stays with
+        the people who send each other records in it. See
+        <a href="tip-11-currencies.html">TIP-11 §Identity, §Sharing</a>.</dd>
 
       <dt id="trade"><a class="term-self" href="#trade">Trade, Exchange rule</a></dt>
       <dd>Proposed: a <em>trade</em> exchanges what two friends owe each other

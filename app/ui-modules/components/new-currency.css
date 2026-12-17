@@ -1,0 +1,131 @@
+/* The New currency dialog (new-currency.js), on the confirm modal's frame. */
+
+.new-currency {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.new-currency-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.new-currency-field {
+  display: grid;
+  gap: 6px;
+  position: relative;
+}
+
+.new-currency-symbol {
+  font-size: 18px;
+}
+
+.new-currency-symbol.is-invalid {
+  border-color: var(--danger, #c23d3d);
+}
+
+.new-currency-step {
+  height: 100%;
+  min-height: 44px;
+}
+
+.new-currency-counter {
+  justify-self: end;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.new-currency-preview {
+  margin: -6px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+  min-height: 1em;
+}
+
+.new-currency-private {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.new-currency-private-label {
+  font-weight: 600;
+}
+
+.new-currency-help {
+  margin: -4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.new-currency-similar {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.04);
+}
+
+.new-currency-similar-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.new-currency-similar-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 10px;
+}
+
+.new-currency-similar-text {
+  display: grid;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.new-currency-similar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.new-currency-similar-text small {
+  color: var(--muted);
+}
+
+.new-currency-use {
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  padding: 6px 12px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.new-currency-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--danger, #c23d3d);
+  min-height: 0;
+}
+
+.new-currency-error:empty {
+  display: none;
+}
+
+.new-currency-create {
+  background: var(--accent-bold);
+  color: #fff;
+  touch-action: auto;
+}
+
+.new-currency-create:disabled {
+  opacity: 0.6;
+}

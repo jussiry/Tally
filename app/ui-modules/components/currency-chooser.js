@@ -9,9 +9,13 @@ calls `onChoose`, which sets the active currency (commands/currency.js), so
 the last currency picked anywhere is the one every page shows.
 
 The menu lists `order` (js/utils/currency-order.js): the first few that fit
-the screen, then "Show more" for the rest, and "New currency" (defining one
-comes later). Each row can carry a detail on the right, such as the tally in
-that currency.
+the screen, then "Show more" for the rest, and "New currency", which opens
+the New currency dialog (new-currency.js). Each row can carry a detail on the
+right, such as the tally in that currency.
+
+A standard currency shows its symbol, name and code (€, Euro, EUR): the code
+is its id. A defined currency has no code, only a hash for an id, so it shows
+its symbol and the start of what one unit is.
 
 On the Record and Request pages (`mountPageCurrencyChooser`) the currencies
 of the friend in the sentence come first, each with your tally with them.
@@ -23,9 +27,9 @@ user closes it, or the page changes.
 @category ui
 */
 
-import { formatAmount, getCurrency } from "../../js/money.js";
-import { showNotification } from "../../js/ui/notifications.js";
+import { formatAmount, getCurrency, isDefinedCurrency } from "../../js/money.js";
 import { friendCurrencies, orderCurrencies } from "../../js/utils/currency-order.js";
+import { openNewCurrency } from "./new-currency.js";
 
 /** At most this many currencies show before "Show more". */
 const MAX_FIRST_ROWS = 6;
@@ -70,21 +74,28 @@ const symbolNode = (code) => {
   return document.createTextNode((info?.symbol ?? code).trim());
 };
 
-/** "€ EUR", or just "KSAT" where the symbol is the code. */
+/** "€ EUR", just "KSAT" where the symbol is the code, just "h" for a defined one. */
 const buttonContent = (code) => {
   const info = getCurrency(code);
   const symbol = (info?.symbol ?? "").trim();
   const nodes = [];
-  if (info?.icon || (symbol && symbol.toUpperCase() !== code)) {
+  if (isDefinedCurrency(code)) {
+    const symbolEl = document.createElement("span");
+    symbolEl.className = "currency-chooser-code";
+    symbolEl.textContent = symbol || "¤";
+    nodes.push(symbolEl);
+  } else if (info?.icon || (symbol && symbol.toUpperCase() !== code)) {
     const symbolEl = document.createElement("span");
     symbolEl.className = "currency-chooser-symbol";
     symbolEl.append(symbolNode(code));
     nodes.push(symbolEl);
   }
-  const codeEl = document.createElement("span");
-  codeEl.className = "currency-chooser-code";
-  codeEl.textContent = code;
-  nodes.push(codeEl);
+  if (!isDefinedCurrency(code)) {
+    const codeEl = document.createElement("span");
+    codeEl.className = "currency-chooser-code";
+    codeEl.textContent = code;
+    nodes.push(codeEl);
+  }
   const caret = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   caret.setAttribute("class", "currency-chooser-caret");
   caret.setAttribute("viewBox", "0 0 24 24");
@@ -107,6 +118,7 @@ const firstRowCount = () =>
  *   detail?: (code: string) => CurrencyDetail | null,
  *   onChoose: (code: string) => void,
  *   label?: string,
+ *   usage?: (code: string) => string,
  * }} ChooserOptions
  */
 
@@ -119,7 +131,7 @@ const firstRowCount = () =>
  */
 export const mountCurrencyChooser = (host, options) => {
   let { order } = options;
-  const { key, active, detail, onChoose, label = "Currency" } = options;
+  const { key, active, detail, onChoose, label = "Currency", usage } = options;
   if (!host) return { open: () => {}, setOrder: () => {}, button: null };
 
   const button = document.createElement("button");
@@ -153,9 +165,13 @@ export const mountCurrencyChooser = (host, options) => {
     const nameEl = document.createElement("span");
     nameEl.className = "currency-menu-name";
     nameEl.textContent = info?.name ?? code;
-    const codeEl = document.createElement("small");
-    codeEl.textContent = code;
-    nameEl.append(" ", codeEl);
+    if (isDefinedCurrency(code)) {
+      nameEl.title = info?.meaning ?? "";
+    } else {
+      const codeEl = document.createElement("small");
+      codeEl.textContent = code;
+      nameEl.append(" ", codeEl);
+    }
     item.append(symbolEl, nameEl);
 
     const extra = detail?.(code);
@@ -231,7 +247,7 @@ export const mountCurrencyChooser = (host, options) => {
       '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-plus" /></svg><span>New currency</span>';
     create.addEventListener("click", () => {
       closeMenu();
-      showNotification({ text: "Defining your own currency is coming in a later version." });
+      openNewCurrency({ candidates: order, usage });
     });
     footer.append(create);
     menu.append(footer);
@@ -304,6 +320,20 @@ export const mountCurrencyChooser = (host, options) => {
 };
 
 /**
+ * "with 3 friends" for a currency you have tallies in, else "3 friends use
+ * it" for one friends share; empty otherwise. For the New currency dialog.
+ * @param {any} data The view (view-model.js).
+ * @param {string} code
+ */
+export const usageText = (data, code) => {
+  const withFriends = data?.currencies?.tallies?.[code]?.friends ?? 0;
+  if (withFriends) return `You have tallies in it with ${withFriends} ${withFriends === 1 ? "friend" : "friends"}`;
+  const sharing = data?.currencies?.shared?.[code] ?? 0;
+  if (sharing) return `${sharing} ${sharing === 1 ? "friend uses" : "friends use"} it`;
+  return "";
+};
+
+/**
  * The Record and Request pages' chooser: in the page header (`host`), and
  * opened from each amount row's currency too. `setFriend` puts the chosen
  * friend's currencies first (js/utils/currency-order.js friendCurrencies),
@@ -313,13 +343,14 @@ export const mountCurrencyChooser = (host, options) => {
  * @param {{ key: string, host: HTMLElement | null, onChoose: (code: string) => void }} options
  */
 export const mountPageCurrencyChooser = (root, data, { key, host, onChoose }) => {
-  const { active, tallies, shared } = data.currencies;
+  const { active, tallies, shared, defined } = data.currencies;
   /** @type {any} */
   let friend = null;
   const orderFor = () =>
     orderCurrencies({
       tallies,
       shared,
+      defined,
       first: friend ? friendCurrencies(friend.tallies, friend.shared_currencies) : [],
     });
   const chooser = mountCurrencyChooser(host, {
@@ -327,6 +358,7 @@ export const mountPageCurrencyChooser = (root, data, { key, host, onChoose }) =>
     active,
     order: orderFor(),
     onChoose,
+    usage: (code) => usageText(data, code),
     detail: (code) => {
       const amount = friend?.tallies?.[code] ?? 0;
       if (!amount) return null;

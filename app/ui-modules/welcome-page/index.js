@@ -19,8 +19,8 @@ const showClaim = (root, claim, nameInput, createButton) => {
   const claimHowEl = root.querySelector('[data-bind="welcome-claim-how"]');
   const introEl = root.querySelector('[data-section="welcome-intro"]');
   const sender = claim.senderName || "A friend";
-  // Links carry a decimal amount in euros (utils/claim-link.js).
-  const amount = claim.amount ? formatAmount(toMinor(claim.amount, "EUR"), "EUR") : "";
+  // Links carry a decimal amount and its currency (utils/claim-link.js).
+  const amount = claim.amount ? formatAmount(toMinor(claim.amount, claim.currency), claim.currency) : "";
   if (titleEl) {
     titleEl.textContent = claim.isFriend
       ? `${sender} invites you to Tally`

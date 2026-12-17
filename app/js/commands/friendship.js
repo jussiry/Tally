@@ -10,7 +10,7 @@ via self-mesh sync from another device.
 @category command
 */
 
-import { HOME_CURRENCY, limitPayload, toMinor } from "../money.js";
+import { HOME_CURRENCY, isKnownCurrency, limitPayload, toMinor } from "../money.js";
 import { getTrustLimit, setTrustLimit } from "../utils/trust-limits.js";
 import { normalizeRelayUrl } from "../utils/relay-url.js";
 import { MessageType } from "../peer/messages.js";
@@ -36,14 +36,19 @@ import {
 import { appendLedgerEntryFromMessage } from "../ledger.js";
 import { routeOutboundEntry } from "../peer/handlers.js";
 
-// The limit an accept echoes back: the home currency's, as version 1.
-const acceptedLimitPayload = (friend) =>
-  limitPayload(getTrustLimit(friend, HOME_CURRENCY), HOME_CURRENCY, "trust_limit");
+// The limit an accept echoes back: the one the request suggested, in its
+// currency (the only limit set yet), else the home currency's.
+const acceptedLimitPayload = (friend) => {
+  const [suggested] = Object.keys(friend?.trust_limits || {}).filter((code) => friend.trust_limits[code] > 0);
+  const currency = suggested || HOME_CURRENCY;
+  return limitPayload(getTrustLimit(friend, currency), currency, "trust_limit");
+};
 
 /**
- * @param {{ friendId: string, trustLimit?: number, name?: string, relays?: string[], claimProof?: string }} options
+ * @param {{ friendId: string, trustLimit?: number, currency?: string, name?: string, relays?: string[], claimProof?: string }} options
  */
-export const createFriend = async ({ friendId, trustLimit, name, relays, claimProof }) => {
+export const createFriend = async ({ friendId, trustLimit, currency: requestedCurrency, name, relays, claimProof }) => {
+  const currency = isKnownCurrency(requestedCurrency) ? requestedCurrency : HOME_CURRENCY;
   const normalizedFriendId = asTrimmedString(friendId);
   if (!normalizedFriendId) {
     return loadData();
@@ -63,8 +68,8 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
     return persistAndBuildView(state);
   }
 
-  // A decimal amount as typed, in the home currency.
-  const normalizedTrustLimit = toMinor(trustLimit, HOME_CURRENCY);
+  // A decimal amount as typed, in the chosen currency.
+  const normalizedTrustLimit = toMinor(trustLimit, currency);
   const hasTrustLimit = normalizedTrustLimit >= 0;
 
   if (existingStatus === FriendshipStatus.PENDING_INCOMING) {
@@ -74,7 +79,7 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
     const friend = getFriend(state, normalizedFriendId);
     if (!friend) return loadData();
     if (hasTrustLimit) {
-      setTrustLimit(friend, HOME_CURRENCY, normalizedTrustLimit);
+      setTrustLimit(friend, currency, normalizedTrustLimit);
     }
     const acceptMsg = await queuePeerMessage(state, {
       toUserId: normalizedFriendId,
@@ -98,7 +103,7 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
       requester_name: state.user.name,
       ...limitPayload(
         hasTrustLimit ? normalizedTrustLimit : 0,
-        HOME_CURRENCY,
+        currency,
         "suggested_trust_limit"
       ),
       // TIP-4: the secret of a claim link, so the sender accepts at once.

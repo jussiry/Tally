@@ -42,6 +42,7 @@ import {
 } from "../../js/utils/friendships.js";
 import { formatDate } from "../../js/ui/format.js";
 import { HOME_CURRENCY, formatAmount } from "../../js/money.js";
+import { setActiveCurrency } from "../../js/commands/currency.js";
 import { setAmount } from "../../js/ui/amount.js";
 import { createFriendIcon, setFriendIconStatus } from "../components/friend-icon.js";
 import { initInfiniteList } from "../../js/ui/infinite-list.js";
@@ -157,6 +158,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   const tallyLabelEl = root.querySelector('[data-bind="tally-label"]');
   const tallyAmountEl = root.querySelector('[data-bind="tally-amount"]');
   const tallyHeldEl = root.querySelector('[data-bind="tally-held"]');
+  const tallyOtherEl = root.querySelector('[data-bind="tally-other"]');
   const trustTitleEl = root.querySelector('[data-bind="trust-title"]');
   const trustAmountEl = root.querySelector('[data-bind="trust-amount"]');
   const trustButton = root.querySelector('[data-section="trust-limit"]');
@@ -354,6 +356,25 @@ export const bindFriendDetail = (root, data, friendId) => {
       tallyAmountEl.textContent =
         friendshipStatus === FriendshipStatus.REJECTED ? "Rejected" : "Pending";
       tallyAmountEl.classList.remove("pos", "neg");
+    }
+  }
+  // Tallies with this friend in other currencies (TIP-11): each switches the
+  // page to that currency. Never added to the main figure.
+  if (tallyOtherEl) {
+    const others = Object.entries(friend?.tallies || {}).filter(([code, amount]) => amount && code !== currency);
+    tallyOtherEl.hidden = !hasRecords || others.length === 0;
+    tallyOtherEl.replaceChildren();
+    if (!tallyOtherEl.hidden) {
+      tallyOtherEl.append("Also ");
+      others.forEach(([code, amount], index) => {
+        if (index) tallyOtherEl.append(" · ");
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = `friend-stat-other-amount ${amount > 0 ? "pos" : "neg"}`;
+        setAmount(button, amount, code, "signed");
+        button.addEventListener("click", () => void setActiveCurrency(code));
+        tallyOtherEl.append(button);
+      });
     }
   }
   if (tallyHeldEl) {

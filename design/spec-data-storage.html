@@ -48,6 +48,7 @@
   routed_payments: object[],      // routed payments in flight or recent (TIP-7)
   active_currency: string,        // the currency the UI shows (TIP-11), per device
   friend_currencies: { [friendId]: { [currency]: number } }, // what friends share (TIP-11)
+  currency_definitions: { [currencyId]: { symbol, decimals, meaning } }, // defined currencies known here (TIP-11)
 }</code></pre>
 <p>The <strong>main relay</strong> — the WebSocket on the host that served the app — is not in
 <code>relays</code>; it is implicit and prepended when the view is built. Tally ships no TURN

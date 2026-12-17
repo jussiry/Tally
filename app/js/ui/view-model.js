@@ -15,7 +15,8 @@ import { getMainRelayUrl } from "../utils/relay-url.js";
 import { getRelayStatus } from "../signaling/relay-status-registry.js";
 import { HOME_CURRENCY } from "../money.js";
 import { orderCurrencies } from "../utils/currency-order.js";
-import { countSharedCurrencies } from "../currency-sharing.js";
+import { countSharedCurrencies, getCurrencySettings, getSelfDefinitions, isCurrencyShared } from "../currency-sharing.js";
+import { currenciesShared, currenciesWithTally } from "../utils/currency-order.js";
 import { getPendingTrustLimit, getTrustLimit } from "../utils/trust-limits.js";
 import {
   getFriendBalances,
@@ -103,6 +104,16 @@ export const buildView = (state) => {
   });
   const acceptedIds = new Set(acceptedFriends.map((friend) => friend.person_id));
   const sharedCounts = countSharedCurrencies(friendCurrencies, acceptedIds);
+  // Currencies this user defined, whose definition this device holds. Other
+  // defined currencies are offered only while in use or shared, so one
+  // nobody uses any more drops out of the lists (TIP-11 §Sharing).
+  const definedByMe = new Set(getSelfDefinitions(state.ledger, user.id).map(({ id }) => id));
+  const definedKnown = Object.keys(state.currency_definitions || {}).filter((id) => definedByMe.has(id));
+  // The Currencies page's list: in use, shared by friends, or defined.
+  const knownCurrencies = Array.from(
+    new Set([...currenciesWithTally(currencyTallies), ...currenciesShared(sharedCounts), ...definedKnown])
+  );
+  const currencySettings = getCurrencySettings(state.ledger, user.id);
 
   // Totals in the active currency only.
   const trustAgreements = acceptedFriends.reduce((sum, friend) => {
@@ -146,9 +157,16 @@ export const buildView = (state) => {
     currencies: {
       active: currency,
       // The main order: tallies, then what friends share, then the presets.
-      order: orderCurrencies({ tallies: currencyTallies, shared: sharedCounts }),
+      order: orderCurrencies({ tallies: currencyTallies, shared: sharedCounts, defined: definedKnown }),
       tallies: currencyTallies,
       shared: sharedCounts,
+      defined: definedKnown,
+      definedByMe: Array.from(definedByMe),
+      known: knownCurrencies,
+      // Whether this user shares each known currency (TIP-11 §Sharing).
+      sharing: Object.fromEntries(
+        knownCurrencies.map((code) => [code, isCurrencyShared(code, currencySettings, sharedCounts)])
+      ),
     },
     totals: {
       currency,

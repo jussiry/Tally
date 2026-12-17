@@ -7,8 +7,10 @@ added in a different order can disagree in the last digit; whole numbers
 can't, which is what lets two devices compute the same tally.
 
 Standard currencies are built in and named by their ISO 4217 code. Defined
-currencies (`cur_<sha256>`, Part 2) are recognised as ids but not known yet,
-so records in them are kept and counted nowhere.
+currencies (`cur_<sha256>`, currency-definitions.ts) are known once their
+definition is: app-state.js registers the stored ones here
+(`registerDefinedCurrencies`). Records in a currency not known yet are kept
+and counted nowhere.
 
 Writers produce every currency, euros included, as version 2 records;
 readers upcast the version 1 records already signed (`amount_eur`,
@@ -31,6 +33,8 @@ export interface CurrencyInfo {
    * copied text and anywhere else an image can't go.
    */
   icon?: string;
+  /** A defined currency's full text of what one unit is (TIP-11). */
+  meaning?: string;
 }
 
 /** The currency amounts default to, and the active currency until one is chosen. */
@@ -121,7 +125,50 @@ const NON_ISO_STANDARD = new Set(["HOUR", "KSAT"]);
 export const isCurrencyCode = (value: unknown): value is string =>
   typeof value === "string" && (ISO_CODE.test(value) || NON_ISO_STANDARD.has(value) || DEFINED_CURRENCY_ID.test(value));
 
-export const getCurrency = (code: string): CurrencyInfo | null => STANDARD_CURRENCIES[code] ?? null;
+// Defined currencies whose definition this device holds, by id.
+let definedCurrencies: Record<string, CurrencyInfo> = {};
+
+/**
+ * Make defined currencies known to every formatter: their symbol goes after
+ * the number ("2.50 h"), and their name is the start of the meaning.
+ */
+export const registerDefinedCurrencies = (
+  definitions: Record<string, { symbol: string; decimals: number; meaning: string }> | null | undefined
+): void => {
+  const next: Record<string, CurrencyInfo> = {};
+  Object.entries(definitions || {}).forEach(([id, { symbol, decimals, meaning }]) => {
+    if (!DEFINED_CURRENCY_ID.test(id)) return;
+    const first = meaning.split(/(?<=[.!?])\s/)[0] || meaning;
+    next[id] = {
+      code: id,
+      name: first.length > 60 ? `${first.slice(0, 59).trimEnd()}…` : first,
+      symbol,
+      decimals,
+      symbol_after: true,
+      meaning,
+    };
+  });
+  definedCurrencies = next;
+};
+
+/** Add definitions to those known, e.g. one a record link carries before it is saved. */
+export const addDefinedCurrencies = (
+  definitions: Record<string, { symbol: string; decimals: number; meaning: string }>
+): void => {
+  const kept = Object.fromEntries(
+    Object.entries(definedCurrencies).map(([id, info]) => [
+      id,
+      { symbol: info.symbol, decimals: info.decimals, meaning: info.meaning ?? info.name },
+    ])
+  );
+  registerDefinedCurrencies({ ...kept, ...definitions });
+};
+
+/** Whether this is a currency someone defined, as opposed to a standard one. */
+export const isDefinedCurrency = (code: string): boolean => DEFINED_CURRENCY_ID.test(code);
+
+export const getCurrency = (code: string): CurrencyInfo | null =>
+  STANDARD_CURRENCIES[code] ?? definedCurrencies[code] ?? null;
 
 /** Whether amounts in this currency can be counted and shown. */
 export const isKnownCurrency = (code: string): boolean => Boolean(getCurrency(code));
@@ -158,8 +205,9 @@ export const formatAmount = (
   const info = getCurrency(currency);
   const decimals = info?.decimals ?? 2;
   const number = (Math.abs(amount) / 10 ** decimals).toFixed(decimals);
+  // A currency whose definition hasn't arrived yet: the generic currency sign.
   const body = !info
-    ? `${number} ${currency.slice(0, 8)}`
+    ? `${number} ${isDefinedCurrency(currency) ? "¤" : currency.slice(0, 8)}`
     : info.symbol_after
     ? `${number} ${info.symbol}`
     : `${info.symbol}${number}`;

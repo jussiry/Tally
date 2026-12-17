@@ -17,7 +17,7 @@ import {
 } from "./app-state.js";
 import { createFriend } from "./commands/friendship.js";
 import { isAcceptedFriendshipStatus } from "./utils/friendships.js";
-import { claimFromLink } from "./commands/offline-claim.js";
+import { claimFromLink, verifyClaimCurrency } from "./commands/offline-claim.js";
 import { parseClaimHash } from "./utils/claim-link.js";
 import { payUriFromHash } from "./utils/qr-uri.js";
 import { createTransaction } from "./commands/transaction.js";
@@ -27,7 +27,7 @@ import { describeSchedule } from "./recurring.js";
 import { updateTrustLimit } from "./commands/trust-limit.js";
 import { bindTally, initTallyToggles, tallyCurrencyDetail } from "../ui-modules/tally-page/index.js";
 import { bindFriends, friendsCurrencyDetail } from "../ui-modules/friends-page/index.js";
-import { mountCurrencyChooser } from "../ui-modules/components/currency-chooser.js";
+import { mountCurrencyChooser, usageText } from "../ui-modules/components/currency-chooser.js";
 import { setActiveCurrency } from "./commands/currency.js";
 import { bindLogs } from "../ui-modules/logs-page/index.js";
 import { bindSettings } from "../ui-modules/settings-page/index.js";
@@ -41,6 +41,7 @@ import { bindRequest } from "../ui-modules/subpage/request.js";
 import { bindTrust } from "../ui-modules/subpage/trust.js";
 import { bindTransfer } from "../ui-modules/subpage/transfer.js";
 import { bindNotificationSettings } from "../ui-modules/subpage/notifications.js";
+import { bindCurrencies } from "../ui-modules/subpage/currencies.js";
 import { bindSendLink } from "../ui-modules/subpage/send-link.js";
 import { setupSubpageTitleExpand } from "../ui-modules/subpage/subpage-title.js";
 import { applyDevSeedIfRequested } from "./dev/seed.js";
@@ -88,6 +89,7 @@ const templatePaths = {
   transfer: "ui-modules/subpage/transfer.html",
   sendLink: "ui-modules/subpage/send-link.html",
   notifications: "ui-modules/subpage/notifications.html",
+  currencies: "ui-modules/subpage/currencies.html",
   trustLimitField: "ui-modules/subpage/trust-limit-field.html",
   trustExplainer: "ui-modules/subpage/trust-explainer.html",
   tallyActions: "ui-modules/components/tally-actions.html",
@@ -120,6 +122,7 @@ const mountHeaderCurrency = (route, data) => {
     active: data.currencies.active,
     order: data.currencies.order,
     detail: describe(data),
+    usage: (code) => usageText(data, code),
     onChoose: (code) => void setActiveCurrency(code),
   });
 };
@@ -271,6 +274,9 @@ const parseRoute = () => {
   }
   if (hash === "notifications") {
     return createSubpageRoute(Route.NOTIFICATIONS);
+  }
+  if (hash === "currencies") {
+    return createSubpageRoute(Route.CURRENCIES);
   }
   if (hash.startsWith("send-link")) {
     return createSubpageRoute(Route.SEND_LINK, null, hash.split("/")[1] || null);
@@ -482,6 +488,12 @@ const loadPage = async (route) => {
       bindNotificationSettings(pageView, data);
       document.title = "Tally — Notifications";
       setFallbackBackNavigation(pageView);
+    } else if (route.type === Route.CURRENCIES) {
+      const currenciesHtml = await fetchTemplate(templatePaths.currencies);
+      renderSubpageContent(pageView, currenciesHtml);
+      bindCurrencies(pageView, data);
+      document.title = "Tally — Currencies";
+      setFallbackBackNavigation(pageView);
     } else if (route.type === Route.TRUST) {
       const [trustHtml, trustLimitFieldHtml, trustExplainerHtml] = await Promise.all([
         fetchTemplate(templatePaths.trust),
@@ -616,8 +628,8 @@ const confirmPendingRequest = async () => {
     (friend) => friend.person_id === claim.key && isAcceptedFriendshipStatus(friend.friendship_status)
   );
   const accepted = await showConfirmModal({
-    title: `${sender} asks you to record ${formatAmount(toMinor(claim.amount, "EUR"), "EUR")} to them`,
-    body: `${claim.note ? `“${claim.note}”\n\n` : ""}If you accept, you sign a record that you owe ${sender} ${formatAmount(toMinor(claim.amount, "EUR"), "EUR")}${isFriend ? "" : ", and you become friends"}.`,
+    title: `${sender} asks you to record ${formatAmount(toMinor(claim.amount, claim.currency), claim.currency)} to them`,
+    body: `${claim.note ? `“${claim.note}”\n\n` : ""}If you accept, you sign a record that you owe ${sender} ${formatAmount(toMinor(claim.amount, claim.currency), claim.currency)}${claim.definition ? ` (${claim.definition.meaning})` : ""}${isFriend ? "" : ", and you become friends"}.`,
     confirmLabel: "Accept",
     variant: ConfirmVariant.SUCCESS,
   });
@@ -633,6 +645,12 @@ const confirmPendingRequest = async () => {
 const takeClaimFromUrl = async () => {
   const claim = parseClaimHash(window.location.hash);
   if (!claim) return false;
+  // A defined currency's definition must match it before anything is shown.
+  if (!(await verifyClaimCurrency(claim))) {
+    history.replaceState(null, "", `${window.location.pathname}#tally`);
+    showNotification({ text: "This link's currency couldn't be read, so it was ignored." });
+    return false;
+  }
   setPendingClaim(claim);
   if (await hasUserData()) {
     history.replaceState(null, "", `${window.location.pathname}#tally`);

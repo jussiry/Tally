@@ -61,10 +61,11 @@ import {
   reconcileFriendshipsFromLedger,
   runLedgerMigrationIfNeeded,
   flushDueLinkPayments,
+  storeCurrencyDefinitions,
   storeSharedCurrencies,
   updateLastSyncedAt,
 } from "./bridge.js";
-import { sharedCurrenciesKey } from "../currency-sharing.js";
+import { definitionsFor, sharedCurrenciesKey } from "../currency-sharing.js";
 import { subscribeToDataChanges } from "../app-state.js";
 import {
   createPeerReceiptMessage,
@@ -259,6 +260,7 @@ const createRealtimeClient = () => {
   const sendSyncHello = async (peerKey, { scope, peerUserId }) => {
     if (!currentSnapshot) return;
     const entries = getScopeEntries(scope, peerUserId);
+    definitionsSent.delete(peerKey);
     if (scope === SCOPE_SELF) {
       syncedSelfDevices.add(peerKey);
     } else {
@@ -276,6 +278,33 @@ const createRealtimeClient = () => {
       peerUserId,
     );
     if (scope !== SCOPE_SELF) await shareCurrencies(peerKey, peerUserId);
+    await shareDefinitions(peerKey, scope, peerUserId);
+  };
+
+  // Which currency definitions each peer device was given (TIP-11), by peer
+  // key: each goes once per connection, when it is first needed.
+  const definitionsSent = new Map();
+
+  const shareDefinitions = async (peerKey, scope, peerUserId) => {
+    if (!currentSnapshot) return;
+    const wanted = definitionsFor({
+      scope,
+      entries: scope === SCOPE_SELF ? [] : getScopeEntries(scope, peerUserId),
+      shared: currentSnapshot.sharedCurrencies || {},
+      definitions: currentSnapshot.currencyDefinitions || {},
+    });
+    const sent = definitionsSent.get(peerKey) || new Set();
+    const fresh = Object.keys(wanted).filter((id) => !sent.has(id));
+    if (!fresh.length) return;
+    fresh.forEach((id) => sent.add(id));
+    definitionsSent.set(peerKey, sent);
+    await sendSyncMessage(
+      peerKey,
+      { scope },
+      MessageType.CURRENCY_DEFINITIONS,
+      { definitions: fresh.map((id) => wanted[id]) },
+      peerUserId,
+    );
   };
 
   // What each friend device was last told this user shares (TIP-11), by
@@ -520,6 +549,7 @@ const createRealtimeClient = () => {
       pendingFriendSync.delete(peerKey);
       syncedFriends.delete(peerKey);
       sharedCurrenciesSent.delete(peerKey);
+      definitionsSent.delete(peerKey);
     }),
   });
 
@@ -554,6 +584,7 @@ const createRealtimeClient = () => {
     onPeerClosed: createPeerClosedHandler((peerKey) => {
       pendingSelfSync.delete(peerKey);
       syncedSelfDevices.delete(peerKey);
+      definitionsSent.delete(peerKey);
     }),
   });
 
@@ -901,6 +932,14 @@ const createRealtimeClient = () => {
       requestPeerConnectionIfNeeded(peerUserId);
     });
     void syncPushReminders();
+    // Definitions first, so a record in a defined currency that the outbox is
+    // about to deliver finds its definition already there (TIP-11).
+    for (const peerKey of Array.from(syncedFriends)) {
+      await shareDefinitions(peerKey, SCOPE_FRIEND, peerKey.split("|")[0] || "");
+    }
+    for (const peerKey of Array.from(syncedSelfDevices)) {
+      await shareDefinitions(peerKey, SCOPE_SELF, currentSnapshot?.userId || "");
+    }
     await flushOutbox();
     await broadcastNewLedgerEntriesToSelfDevices();
     // A change in what this user shares goes to every synced friend device.
@@ -1004,6 +1043,9 @@ const createRealtimeClient = () => {
         if (scope === SCOPE_FRIEND) {
           await storeSharedCurrencies(peerUserId || innerMessage.from_user_id, innerMessage.payload);
         }
+        return;
+      case MessageType.CURRENCY_DEFINITIONS:
+        await storeCurrencyDefinitions(innerMessage.payload);
         return;
     }
 

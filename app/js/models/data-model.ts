@@ -16,6 +16,7 @@ import {
 } from "../utils/friendships.js";
 import { DEFAULT_STUN_SERVERS, normalizeStunList } from "../utils/stun-url.js";
 import { HOME_CURRENCY, isCurrencyCode, isKnownCurrency } from "../money.js";
+import { type CurrencyDefinition, normalizeDefinitionStore } from "../currency-definitions.js";
 
 export const DATA_MODEL_VERSION = 5;
 
@@ -234,6 +235,12 @@ export interface RootState {
    * whole by each `currencies_shared` message; orders the currency chooser.
    */
   friend_currencies: Record<string, Record<string, number>>;
+  /**
+   * Definitions of currencies someone defined (TIP-11), by id, each checked
+   * against its id when it was added. Per device; definitions travel in
+   * `currency_definitions` messages and in `currency_settings` self entries.
+   */
+  currency_definitions: Record<string, CurrencyDefinition>;
 }
 
 // ---------------------------------------------------------------------------
@@ -484,6 +491,7 @@ export const createEmptyAppState = (userPerson: any): RootState => {
     routed_payments: [],
     active_currency: HOME_CURRENCY,
     friend_currencies: {},
+    currency_definitions: {},
   };
 };
 
@@ -536,9 +544,18 @@ export const normalizeAppState = (state: any): RootState | null => {
           .filter((payment: any) => payment && typeof payment === "object" && typeof payment.id === "string")
           .map((payment: any) => clonePlainObject(payment))
       : [],
-    active_currency: isKnownCurrency(state.active_currency) ? state.active_currency : HOME_CURRENCY,
+    ...normalizeCurrencyFields(state),
     friend_currencies: normalizeFriendCurrencies(state.friend_currencies),
   };
+};
+
+// The active currency stays when it is standard or its definition is stored.
+const normalizeCurrencyFields = (state: any) => {
+  const currency_definitions = normalizeDefinitionStore(state.currency_definitions);
+  const active = state.active_currency;
+  const active_currency =
+    isKnownCurrency(active) || (typeof active === "string" && currency_definitions[active]) ? active : HOME_CURRENCY;
+  return { active_currency, currency_definitions };
 };
 
 /** At most this many currencies kept from one friend's announcement. */

@@ -9,6 +9,7 @@ import { initCheckToggle } from "../components/check-toggle.js";
 import { isValidNpub } from "../../js/utils/nostr-keys.js";
 import { loadVendorScript } from "../../js/utils/vendor-loader.js";
 import { encodeAddFriendUri, parseIouUri } from "../../js/utils/qr-uri.js";
+import { HOME_CURRENCY, getCurrency } from "../../js/money.js";
 
 const selectInputText = (inputEl) => {
   if (!inputEl) {
@@ -62,6 +63,10 @@ export const bindAddFriend = (root, data) => {
   const trustExplainerEl = root.querySelector('[data-section="suggest-trust-explainer"]');
   const trustLimitEl = root.querySelector('[data-bind="trust-limit"]');
   const submitEl = root.querySelector('[data-bind="add-friend-submit"]');
+  // The suggested trust limit is in the active currency (TIP-11).
+  const currency = data?.currencies?.active || HOME_CURRENCY;
+  const trustLabelEl = trustLimitEl?.closest("label")?.querySelector(".form-label");
+  if (trustLabelEl) trustLabelEl.textContent = `Trust limit (${(getCurrency(currency)?.symbol ?? currency).trim()})`;
   const userPublicKey = data?.you?.id || "";
   const userName = data?.you?.name || "";
   // Only embed our relay URLs in the QR when the user has opted in to sharing
@@ -250,6 +255,7 @@ export const bindAddFriend = (root, data) => {
       return {
         friendId: isValidNpub(friendId) ? friendId : "",
         trustLimit,
+        currency,
         name: scannedFriendName,
         relays: scannedFriendRelays,
       };
