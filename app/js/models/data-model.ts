@@ -238,7 +238,7 @@ export interface RootState {
   /**
    * Definitions of currencies someone defined (TIP-11), by id, each checked
    * against its id when it was added. Per device; definitions travel in
-   * `currency_definitions` messages and in `currency_settings` self entries.
+   * `currency_definitions` messages and in `currency_defined` self entries.
    */
   currency_definitions: Record<string, CurrencyDefinition>;
 }

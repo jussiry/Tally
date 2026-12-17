@@ -506,10 +506,3 @@
   border: 1px solid oklch(55% 0.18 25 / 0.35);
   background: oklch(62% 0.18 25 / 0.12);
 }
-
-/* The Currencies link stands alone, with no toggle above it. */
-.settings-currencies .settings-notify-link {
-  margin-top: 0;
-  padding: 4px 14px;
-  border-top: 0;
-}

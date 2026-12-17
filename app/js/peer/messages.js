@@ -57,9 +57,9 @@ export const MessageType = Object.freeze({
   // that holds records in them or was told about them (TIP-11). Ephemeral;
   // each definition proves itself by its hash.
   CURRENCY_DEFINITIONS: "currency_definitions",
-  // A self entry: sharing on or off for one currency, with the definition of
-  // one this user defined (TIP-11; js/currency-sharing.js).
-  CURRENCY_SETTINGS: "currency_settings",
+  // A self entry: the definition of a currency this user defined, so their
+  // other devices learn it (TIP-11; js/currency-sharing.js).
+  CURRENCY_DEFINED: "currency_defined",
   PING: "ping",
   PONG: "pong",
   RECEIVED: "received",

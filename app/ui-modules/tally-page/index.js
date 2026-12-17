@@ -125,6 +125,8 @@ export const bindTally = (root, data) => {
     setAmount(trustAgreementsTotalEl, data.totals.trustAgreements || 0, currency);
   }
   setAmount(root.querySelector('[data-bind="available-trust"]'), data.totals.availableTrust, currency);
+  // A private currency isn't routed, so it has no trust agreements (TIP-11).
+  if (data.currencies?.private?.includes(currency)) root.querySelector(".trust-hero")?.remove();
 
   const acceptedFriends = data.friends.filter((friend) =>
     isAcceptedFriendshipStatus(friend.friendship_status)

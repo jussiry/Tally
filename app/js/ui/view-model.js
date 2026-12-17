@@ -15,8 +15,10 @@ import { getMainRelayUrl } from "../utils/relay-url.js";
 import { getRelayStatus } from "../signaling/relay-status-registry.js";
 import { HOME_CURRENCY } from "../money.js";
 import { orderCurrencies } from "../utils/currency-order.js";
-import { countSharedCurrencies, getCurrencySettings, getSelfDefinitions, isCurrencyShared } from "../currency-sharing.js";
-import { currenciesShared, currenciesWithTally } from "../utils/currency-order.js";
+import { countSharedCurrencies, getSelfDefinitions } from "../currency-sharing.js";
+import { isPrivateDefinition } from "../currency-definitions.js";
+import { MessageType } from "../peer/messages.js";
+import { upcastPayload } from "../record-versions.js";
 import { getPendingTrustLimit, getTrustLimit } from "../utils/trust-limits.js";
 import {
   getFriendBalances,
@@ -109,11 +111,27 @@ export const buildView = (state) => {
   // nobody uses any more drops out of the lists (TIP-11 §Sharing).
   const definedByMe = new Set(getSelfDefinitions(state.ledger, user.id).map(({ id }) => id));
   const definedKnown = Object.keys(state.currency_definitions || {}).filter((id) => definedByMe.has(id));
-  // The Currencies page's list: in use, shared by friends, or defined.
-  const knownCurrencies = Array.from(
-    new Set([...currenciesWithTally(currencyTallies), ...currenciesShared(sharedCounts), ...definedKnown])
-  );
-  const currencySettings = getCurrencySettings(state.ledger, user.id);
+  // Per currency, how many friends use it: hold a tally in it with this
+  // user, or announce it themselves. Shown in the chooser.
+  const usersOf = {};
+  acceptedFriends.forEach((friend) => {
+    const codes = new Set([
+      ...Object.keys(friend.tallies).filter((code) => friend.tallies[code]),
+      ...Object.keys(friendCurrencies[friend.person_id] || {}),
+    ]);
+    codes.forEach((code) => {
+      usersOf[code] = (usersOf[code] ?? 0) + 1;
+    });
+  });
+  const definitions = state.currency_definitions || {};
+  const privateCurrencies = Object.keys(definitions).filter((id) => isPrivateDefinition(definitions[id]));
+  // Per currency, how many records this user has in it (the details popup).
+  const recordsIn = {};
+  (state.ledger || []).forEach((entry) => {
+    if (entry?.type !== MessageType.TRANSACTION_CREATED && entry?.type !== MessageType.ROUTED_PAYMENT) return;
+    const code = upcastPayload(entry.type, entry.payload)?.currency;
+    if (code) recordsIn[code] = (recordsIn[code] ?? 0) + 1;
+  });
 
   // Totals in the active currency only.
   const trustAgreements = acceptedFriends.reduce((sum, friend) => {
@@ -162,11 +180,10 @@ export const buildView = (state) => {
       shared: sharedCounts,
       defined: definedKnown,
       definedByMe: Array.from(definedByMe),
-      known: knownCurrencies,
-      // Whether this user shares each known currency (TIP-11 §Sharing).
-      sharing: Object.fromEntries(
-        knownCurrencies.map((code) => [code, isCurrencyShared(code, currencySettings, sharedCounts)])
-      ),
+      // Private defined currencies: never announced, no trust limits shown.
+      private: privateCurrencies,
+      users: usersOf,
+      records: recordsIn,
     },
     totals: {
       currency,

@@ -2,16 +2,19 @@
 The currency chooser (TIP-11 §In the UI): a button showing the active
 currency that opens a menu of currencies to switch to.
 
-The Tally and Friends pages put it in the header's top right corner, the
-Record and Request pages in the page header; the Record and Request amount
-rows also open it from the currency next to the amount. Picking a currency
+The Tally and Friends pages put it in the header's top right corner. The
+Record and Request pages have no button: their amount row's currency opens
+the menu. Picking a currency
 calls `onChoose`, which sets the active currency (commands/currency.js), so
 the last currency picked anywhere is the one every page shows.
 
 The menu lists `order` (js/utils/currency-order.js): the first few that fit
 the screen, then "Show more" for the rest, and "New currency", which opens
-the New currency dialog (new-currency.js). Each row can carry a detail on the
-right, such as the tally in that currency.
+the New currency dialog (new-currency.js). Each row can carry a detail, such
+as the tally in that currency, then how many friends use the currency (hold
+a tally in it with you or announce it), and an ⓘ button that opens its
+details (currency-details.js). A private currency's symbol has a dashed
+ring, in the menu and on the button.
 
 A standard currency shows its symbol, name and code (€, Euro, EUR): the code
 is its id. A defined currency has no code, only a hash for an id, so it shows
@@ -30,6 +33,10 @@ user closes it, or the page changes.
 import { formatAmount, getCurrency, isDefinedCurrency } from "../../js/money.js";
 import { friendCurrencies, orderCurrencies } from "../../js/utils/currency-order.js";
 import { openNewCurrency } from "./new-currency.js";
+import { openCurrencyDetails } from "./currency-details.js";
+
+/** Whether the view says a currency is private. */
+const isPrivateIn = (currencies, code) => Boolean(currencies?.private?.includes(code));
 
 /** At most this many currencies show before "Show more". */
 const MAX_FIRST_ROWS = 6;
@@ -75,14 +82,15 @@ const symbolNode = (code) => {
 };
 
 /** "€ EUR", just "KSAT" where the symbol is the code, just "h" for a defined one. */
-const buttonContent = (code) => {
+const buttonContent = (code, isPrivate) => {
   const info = getCurrency(code);
   const symbol = (info?.symbol ?? "").trim();
   const nodes = [];
   if (isDefinedCurrency(code)) {
     const symbolEl = document.createElement("span");
-    symbolEl.className = "currency-chooser-code";
+    symbolEl.className = `currency-chooser-defined${isPrivate ? " is-private" : ""}`;
     symbolEl.textContent = symbol || "¤";
+    if (isPrivate) symbolEl.title = "Private currency";
     nodes.push(symbolEl);
   } else if (info?.icon || (symbol && symbol.toUpperCase() !== code)) {
     const symbolEl = document.createElement("span");
@@ -119,20 +127,23 @@ const firstRowCount = () =>
  *   onChoose: (code: string) => void,
  *   label?: string,
  *   usage?: (code: string) => string,
+ *   currencies?: any,
+ *   anchor?: HTMLElement | null,
  * }} ChooserOptions
  */
 
 /**
  * Mount a chooser into `host`. Returns controls for the page: `open(anchor)`
  * opens the menu under `anchor` (the button by default), `setOrder` changes
- * the list (the Record page does when the friend changes).
+ * the list (the Record page does when the friend changes). With no `host`
+ * there is no button, and the menu opens under `anchor`. `currencies` is the
+ * view's currency data (view-model.js), for privacy and friend counts.
  * @param {HTMLElement | null} host
  * @param {ChooserOptions} options
  */
 export const mountCurrencyChooser = (host, options) => {
   let { order } = options;
-  const { key, active, detail, onChoose, label = "Currency", usage } = options;
-  if (!host) return { open: () => {}, setOrder: () => {}, button: null };
+  const { key, active, detail, onChoose, label = "Currency", usage, currencies } = options;
 
   const button = document.createElement("button");
   button.type = "button";
@@ -141,14 +152,20 @@ export const mountCurrencyChooser = (host, options) => {
   button.setAttribute("aria-expanded", "false");
   button.setAttribute("aria-label", `${label}: ${getCurrency(active)?.name ?? active}`);
   button.dataset.currency = active;
-  button.append(...buttonContent(active));
-  host.replaceChildren(button);
+  button.append(...buttonContent(active, isPrivateIn(currencies, active)));
+  host?.replaceChildren(button);
+  // Where the menu opens when nothing else is asked: the button, or for a
+  // chooser with no button the element the page gave.
+  /** @type {HTMLElement | null} */
+  const home = host ? button : options.anchor ?? null;
 
   /** @type {HTMLElement} */
-  let anchor = button;
+  let anchor = home ?? button;
 
   const row = (code) => {
     const info = getCurrency(code);
+    const wrap = document.createElement("div");
+    wrap.className = "currency-menu-row";
     const item = document.createElement("button");
     item.type = "button";
     item.className = "currency-menu-item";
@@ -161,6 +178,10 @@ export const mountCurrencyChooser = (host, options) => {
     const symbolEl = document.createElement("span");
     symbolEl.className = "currency-menu-symbol";
     symbolEl.append(symbolNode(code));
+    if (isPrivateIn(currencies, code)) {
+      symbolEl.classList.add("is-private");
+      symbolEl.title = "Private currency";
+    }
     if (!info?.icon && [...(info?.symbol ?? code).trim()].length > 2) symbolEl.classList.add("is-long");
     const nameEl = document.createElement("span");
     nameEl.className = "currency-menu-name";
@@ -181,11 +202,31 @@ export const mountCurrencyChooser = (host, options) => {
       detailEl.textContent = extra.text;
       item.append(detailEl);
     }
+    const users = currencies?.users?.[code] ?? 0;
+    if (users) {
+      const usersEl = document.createElement("span");
+      usersEl.className = "currency-menu-users";
+      usersEl.title = `${users} ${users === 1 ? "friend uses" : "friends use"} it`;
+      usersEl.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-person" /></svg>';
+      usersEl.append(String(users));
+      item.append(usersEl);
+    }
     item.addEventListener("click", () => {
       closeMenu();
       if (code !== active) onChoose(code);
     });
-    return item;
+    const infoButton = document.createElement("button");
+    infoButton.type = "button";
+    infoButton.className = "currency-menu-info";
+    infoButton.setAttribute("aria-label", `About ${info?.name ?? code}`);
+    infoButton.innerHTML =
+      '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 11v6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="7.6" r="1.2" fill="currentColor"/></svg>';
+    infoButton.addEventListener("click", () => {
+      closeMenu();
+      openCurrencyDetails(code, { currencies, onChoose: code === active ? null : () => onChoose(code) });
+    });
+    wrap.append(item, infoButton);
+    return wrap;
   };
 
   const place = (menu) => {
@@ -280,8 +321,8 @@ export const mountCurrencyChooser = (host, options) => {
   // swapping it in.
   const openWhenShown = (tries = 0) => {
     if (!openMenu || openMenu.key !== key) return;
-    if (!anchor.isConnected) anchor = button;
-    if (button.isConnected) {
+    if (!anchor.isConnected && home) anchor = home;
+    if (anchor.isConnected) {
       render();
     } else if (tries < 60) {
       requestAnimationFrame(() => openWhenShown(tries + 1));
@@ -289,7 +330,7 @@ export const mountCurrencyChooser = (host, options) => {
   };
 
   /** @param {HTMLElement} [from] Where to open the menu, the button by default. */
-  const open = (from = button) => {
+  const open = (from = home ?? button) => {
     if (openMenu?.key === key && openMenu.el && anchor === from) {
       closeMenu();
       return;
@@ -303,7 +344,8 @@ export const mountCurrencyChooser = (host, options) => {
   button.addEventListener("click", () => open(button));
 
   // A redraw while this chooser's menu was open: open it again here.
-  if (openMenu?.key === key) {
+  if (openMenu?.key === key && home) {
+    anchor = home;
     removeMenu();
     openWhenShown();
   }
@@ -320,29 +362,25 @@ export const mountCurrencyChooser = (host, options) => {
 };
 
 /**
- * "with 3 friends" for a currency you have tallies in, else "3 friends use
- * it" for one friends share; empty otherwise. For the New currency dialog.
+ * "3 friends use it", or empty when none do. For the New currency dialog.
  * @param {any} data The view (view-model.js).
  * @param {string} code
  */
 export const usageText = (data, code) => {
-  const withFriends = data?.currencies?.tallies?.[code]?.friends ?? 0;
-  if (withFriends) return `You have tallies in it with ${withFriends} ${withFriends === 1 ? "friend" : "friends"}`;
-  const sharing = data?.currencies?.shared?.[code] ?? 0;
-  if (sharing) return `${sharing} ${sharing === 1 ? "friend uses" : "friends use"} it`;
-  return "";
+  const users = data?.currencies?.users?.[code] ?? 0;
+  return users ? `${users} ${users === 1 ? "friend uses" : "friends use"} it` : "";
 };
 
 /**
- * The Record and Request pages' chooser: in the page header (`host`), and
- * opened from each amount row's currency too. `setFriend` puts the chosen
- * friend's currencies first (js/utils/currency-order.js friendCurrencies),
- * each with your tally with them.
+ * The Record and Request pages' chooser, opened from each amount row's
+ * currency. `setFriend` puts the chosen friend's currencies first
+ * (js/utils/currency-order.js friendCurrencies), each with your tally with
+ * them.
  * @param {HTMLElement} root The page.
  * @param {any} data The view (view-model.js).
- * @param {{ key: string, host: HTMLElement | null, onChoose: (code: string) => void }} options
+ * @param {{ key: string, onChoose: (code: string) => void }} options
  */
-export const mountPageCurrencyChooser = (root, data, { key, host, onChoose }) => {
+export const mountPageCurrencyChooser = (root, data, { key, onChoose }) => {
   const { active, tallies, shared, defined } = data.currencies;
   /** @type {any} */
   let friend = null;
@@ -353,11 +391,16 @@ export const mountPageCurrencyChooser = (root, data, { key, host, onChoose }) =>
       defined,
       first: friend ? friendCurrencies(friend.tallies, friend.shared_currencies) : [],
     });
-  const chooser = mountCurrencyChooser(host, {
+  const triggers = Array.from(root.querySelectorAll(".amount-row-currency")).filter(
+    (el) => el instanceof HTMLElement
+  );
+  const chooser = mountCurrencyChooser(null, {
     key,
     active,
     order: orderFor(),
     onChoose,
+    currencies: data.currencies,
+    anchor: /** @type {HTMLElement | undefined} */ (triggers.find((el) => el.offsetParent !== null) ?? triggers[0]),
     usage: (code) => usageText(data, code),
     detail: (code) => {
       const amount = friend?.tallies?.[code] ?? 0;
@@ -365,10 +408,11 @@ export const mountPageCurrencyChooser = (root, data, { key, host, onChoose }) =>
       return { text: formatAmount(amount, code, "signed"), className: amount > 0 ? "pos" : "neg" };
     },
   });
-  root.querySelectorAll(".amount-row-currency").forEach((el) => {
-    if (!(el instanceof HTMLElement)) return;
+  const isPrivate = isPrivateIn(data.currencies, active);
+  triggers.forEach((el) => {
     el.replaceChildren(symbolNode(active));
-    el.title = getCurrency(active)?.name ?? active;
+    el.classList.toggle("is-private", isPrivate);
+    el.title = `${getCurrency(active)?.name ?? active}${isPrivate ? " (private currency)" : ""}`;
     el.setAttribute("aria-label", `Currency: ${getCurrency(active)?.name ?? active}`);
     el.addEventListener("click", () => chooser.open(el));
   });

@@ -330,10 +330,10 @@ export const bindRequest = (root, data, friendId) => {
   if (titleEl) titleEl.textContent = "Request";
 
   const headerRightEl = root.querySelector('[data-slot="subpage-header-right"]');
-  if (headerRightEl) headerRightEl.innerHTML = '<span data-slot="page-currency"></span>';
+  if (headerRightEl) headerRightEl.replaceChildren();
+  // The currency is chosen from the amount rows (one per tab).
   const pageCurrency = mountPageCurrencyChooser(root, data, {
     key: "request",
-    host: root.querySelector('[data-slot="page-currency"]'),
     onChoose: (code) => void setActiveCurrency(code),
   });
 

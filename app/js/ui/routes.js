@@ -17,6 +17,5 @@ export const Route = Object.freeze({
   TRUST: "trust",
   TRANSFER: "transfer",
   NOTIFICATIONS: "notifications",
-  CURRENCIES: "currencies",
   SEND_LINK: "send-link",
 });

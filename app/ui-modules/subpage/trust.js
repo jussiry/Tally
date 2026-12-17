@@ -18,14 +18,16 @@ export const bindTrust = (root, data, friendId) => {
   const trustLimit = friend?.trust_limit ?? 0;
   const hasAgreement = trustLimit > 0;
 
+  // The active currency's limit (TIP-11: limits are per currency), so the
+  // currency leads the title and names the field.
+  const currency = data.totals.currency;
+  const symbol = getCurrency(currency)?.symbol.trim() ?? currency;
   if (titleEl) {
-    titleEl.textContent = `Trust agreement with ${friendName}`;
+    titleEl.textContent = `${symbol} trust agreement with ${friendName}`;
   }
 
-  // The active currency's limit (TIP-11: limits are per currency).
-  const currency = data.totals.currency;
   const labelEl = limitInput?.closest("label")?.querySelector(".form-label");
-  if (labelEl) labelEl.textContent = `Trust limit (${getCurrency(currency)?.symbol.trim() ?? currency})`;
+  if (labelEl) labelEl.textContent = `Trust limit in ${symbol}`;
   if (limitInput) {
     limitInput.value = trustLimit
       ? fromMinor(trustLimit, currency).toFixed(getCurrency(currency)?.decimals ?? 2)

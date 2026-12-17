@@ -1,10 +1,11 @@
 /*
 The New currency dialog (TIP-11 §Identity, §Duplicates, §Sharing).
 
-Opened from the currency chooser's "New currency" and from the Currencies
-page. It asks for what a definition holds: a short symbol, what one unit is
-(the meaning), and the smallest step. "Private currency" turns sharing off;
-when on, the dialog explains who will still learn the currency exists.
+Opened from the currency chooser's "New currency". It asks for what a
+definition holds: a short symbol, what one unit is (the meaning), the
+smallest step, and whether it is private. Privacy is part of the currency,
+the same for everyone and fixed for good; when on, the dialog explains who
+will still learn the currency exists.
 
 While the user types, currencies this device already knows with the same
 symbol or a similar meaning are offered instead, since two currencies for the
@@ -39,7 +40,7 @@ const STEPS = [
 ];
 
 const PRIVATE_HELP =
-  "A private currency isn't announced to your friends. Only the people you send records in it to learn that it exists, and the people they in turn send it to. Good for something only a few people share, such as turns cleaning the house in a shared flat.";
+  "A private currency is never announced to friends, by you or anyone else. Only the people you send records in it to learn that it exists, and the people they in turn send it to. It has no trust limits, so it isn't routed through friends. Good for something only a few people share, such as turns cleaning the house in a shared flat. This can't be changed later.";
 
 let open = false;
 
@@ -178,6 +179,7 @@ export const openNewCurrency = ({ candidates = [], usage = () => "" } = {}) => {
       symbol: symbolInput.value,
       decimals: Number(stepSelect.value),
       meaning: meaningInput.value,
+      private: isPrivate,
     });
 
   const choose = async (code) => {
@@ -222,7 +224,7 @@ export const openNewCurrency = ({ candidates = [], usage = () => "" } = {}) => {
     event.preventDefault();
     create.disabled = true;
     const current = draft();
-    const result = await defineCurrency({ ...current, share: !isPrivate });
+    const result = await defineCurrency({ ...current, private: isPrivate });
     create.disabled = false;
     if (result?.error) {
       error.textContent = result.error;

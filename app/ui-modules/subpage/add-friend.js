@@ -63,10 +63,15 @@ export const bindAddFriend = (root, data) => {
   const trustExplainerEl = root.querySelector('[data-section="suggest-trust-explainer"]');
   const trustLimitEl = root.querySelector('[data-bind="trust-limit"]');
   const submitEl = root.querySelector('[data-bind="add-friend-submit"]');
-  // The suggested trust limit is in the active currency (TIP-11).
+  // The suggested trust limit is in the active currency (TIP-11). A private
+  // currency has no trust limits, so then the suggestion isn't offered.
   const currency = data?.currencies?.active || HOME_CURRENCY;
+  if (data?.currencies?.private?.includes(currency)) {
+    toggleEl?.closest(".add-friend-toggle-row")?.remove();
+    trustPanelEl?.remove();
+  }
   const trustLabelEl = trustLimitEl?.closest("label")?.querySelector(".form-label");
-  if (trustLabelEl) trustLabelEl.textContent = `Trust limit (${(getCurrency(currency)?.symbol ?? currency).trim()})`;
+  if (trustLabelEl) trustLabelEl.textContent = `Trust limit in ${(getCurrency(currency)?.symbol ?? currency).trim()}`;
   const userPublicKey = data?.you?.id || "";
   const userName = data?.you?.name || "";
   // Only embed our relay URLs in the QR when the user has opted in to sharing

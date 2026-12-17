@@ -27,16 +27,6 @@ const formatTallyWithLimit = (tallyValue, trustLimitValue, currency = HOME_CURRE
   return `${formattedDebt} <span class="trust-limit">/ ${trustLimit} ${symbolHtml}</span>`;
 };
 
-/**
- * The currency chooser's detail on this page: how many friends you have a
- * tally with in each currency.
- * @returns {(code: string) => { text: string } | null}
- */
-export const friendsCurrencyDetail = (data) => (code) => {
-  const count = data.currencies.tallies[code]?.friends ?? 0;
-  return count ? { text: count === 1 ? "1 friend" : `${count} friends` } : null;
-};
-
 const FLOATING_BUTTON_ID = "friends-add-button-floating";
 const FRIENDSHIP_SORT_ORDER = {
   [FriendshipStatus.ACCEPTED]: 0,

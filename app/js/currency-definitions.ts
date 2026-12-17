@@ -2,7 +2,10 @@
 Defined currencies (TIP-11 §Identity, §How definitions travel).
 
 A definition is what people read: a short symbol, the smallest step
-(`decimals`) and what one unit means. Its id is `cur_` + the SHA-256 of its
+(`decimals`), what one unit means, and whether the currency is private.
+Privacy belongs to the currency, not to each user's choice: a private
+currency is never announced to friends (js/currency-sharing.js), and the
+same text without it is a different, public currency. Its id is `cur_` + the SHA-256 of its
 canonical form, so the same text written anywhere is the same currency, and
 anyone can check a definition they were handed against its id. Nothing is
 signed: the hash is the proof.
@@ -18,6 +21,8 @@ export interface CurrencyDefinition {
   symbol: string;
   decimals: number;
   meaning: string;
+  /** Present, and true, only for a private currency. */
+  private?: true;
 }
 
 export const MAX_SYMBOL_GRAPHEMES = 4;
@@ -55,6 +60,7 @@ export const normalizeDefinition = (raw: unknown): CurrencyDefinition => {
     symbol: normalizeText(source.symbol),
     decimals: Number.isInteger(source.decimals) ? (source.decimals as number) : NaN,
     meaning: normalizeText(source.meaning),
+    ...(source.private === true ? { private: true as const } : {}),
   };
 };
 
@@ -78,11 +84,19 @@ export const definitionProblem = (definition: CurrencyDefinition): string | null
 
 export const isValidDefinition = (definition: CurrencyDefinition): boolean => definitionProblem(definition) === null;
 
-/** The bytes that are hashed: fixed key order, normalised text. */
+/**
+ * The bytes that are hashed: keys in alphabetical order, normalised text.
+ * `private` is there only when true, so a public currency's id doesn't
+ * depend on the field existing.
+ */
 export const canonicalDefinition = (definition: CurrencyDefinition): string => {
-  const { symbol, decimals, meaning } = normalizeDefinition(definition);
-  return JSON.stringify({ decimals, meaning, symbol });
+  const normal = normalizeDefinition(definition);
+  const { symbol, decimals, meaning } = normal;
+  return JSON.stringify(normal.private ? { decimals, meaning, private: true, symbol } : { decimals, meaning, symbol });
 };
+
+export const isPrivateDefinition = (definition: unknown): boolean =>
+  Boolean(definition && (definition as CurrencyDefinition).private === true);
 
 /** `cur_` + the SHA-256 of the canonical definition, in hex. */
 export const currencyIdOf = async (definition: CurrencyDefinition): Promise<string> => {

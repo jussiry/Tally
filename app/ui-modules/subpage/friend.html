@@ -1,23 +1,21 @@
 <div class="friend-content">
-  <div class="friend-stats" aria-label="Tally and trust">
-    <div class="friend-stat surface-box" data-section="friend-tally">
+  <!-- One box per currency with this friend: the active one first (TIP-11). -->
+  <div class="friend-stats" data-list="friend-currencies" aria-label="Tallies and trust limits"></div>
+  <template data-template="friend-currency">
+    <div class="friend-stat friend-currency surface-box">
       <div class="friend-stat-label" data-bind="tally-label">owes you</div>
       <div class="friend-stat-value">
-        <span class="friend-stat-amount" data-bind="tally-amount">+€0.00</span>
+        <span class="friend-stat-amount" data-bind="tally-amount"></span>
       </div>
       <div class="friend-stat-held" data-bind="tally-held" hidden></div>
-      <div class="friend-stat-other" data-bind="tally-other" hidden></div>
-    </div>
-    <button class="friend-stat friend-stat--trust surface-box" type="button" data-section="trust-limit">
-      <div class="friend-stat-label" data-bind="trust-title">Trust limit</div>
-      <div class="friend-stat-value friend-stat-value--small">
-        <span class="friend-stat-amount" data-bind="trust-amount">€0.00</span>
-        <svg class="friend-stat-edit-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <use href="#icon-edit" />
+      <button class="friend-currency-trust" type="button" data-section="trust-limit">
+        <svg class="friend-currency-trust-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <use href="#icon-trust" />
         </svg>
-      </div>
-    </button>
-  </div>
+        <span data-bind="trust-amount"></span>
+      </button>
+    </div>
+  </template>
   <div class="friend-default-info surface-box" data-section="default-info" hidden>
     <div class="friend-default-info-text" data-bind="default-info-text"></div>
     <blockquote class="friend-default-info-note" data-bind="default-info-note" hidden></blockquote>
@@ -85,7 +83,10 @@
   <div data-list="payment-requests"></div>
   <div data-list="recurring-payments"></div>
   <div class="content-card trust-hero friend-card" data-section="friend-body">
-    <div class="hero-label" data-bind="friend-label">Transactions</div>
+    <div class="friend-records-head">
+      <div class="hero-label" data-bind="friend-label">Transactions</div>
+      <select class="friend-records-filter" data-bind="records-filter" aria-label="Show records in" hidden></select>
+    </div>
     <ul class="tx-list" data-list="friend-transactions"></ul>
   </div>
 

@@ -1,0 +1,79 @@
+/* A currency's details (currency-details.js), on the confirm modal's frame. */
+
+.currency-details {
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.currency-details-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.currency-details-symbol {
+  flex: none;
+  width: 46px;
+  height: 46px;
+  font-size: 20px;
+}
+
+.currency-details-titles {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.currency-details-titles .confirm-modal-title {
+  margin: 0;
+}
+
+.currency-details-kind {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.currency-details-meaning {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.currency-details-facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.04);
+  font-size: 14px;
+}
+
+.currency-details-facts dt {
+  color: var(--muted);
+}
+
+.currency-details-facts dd {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.currency-details-facts dd.pos { color: var(--ok); }
+.currency-details-facts dd.neg { color: var(--danger); }
+
+.currency-details-privacy {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+
+.currency-details-use {
+  background: var(--accent-bold);
+  color: #fff;
+}

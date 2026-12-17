@@ -11,12 +11,11 @@ The message is `currencies_shared`, ephemeral like sync_hello: peer/client.js
 sends it after sync_hello on every connection to a friend's device, and again
 whenever the list changes. Each one replaces what that friend shared before.
 
-Sharing is a choice per currency, kept as `currency_settings` self entries
-so all of the user's devices agree (`getCurrencySettings`). Without one, a
-standard currency is shared, and a defined currency only when some friend
-already shares it: a currency someone keeps private then stays with the
-people who hold records in it, instead of being announced onwards by
-everyone they paid (`isCurrencyShared`).
+Every currency in use is shared except a private one: privacy is part of a
+defined currency's definition, the same for everyone who holds it
+(`isCurrencyShared`). A private currency so stays with the people who send
+each other records in it. A defined currency whose definition hasn't
+arrived isn't shared either, since nobody can tell yet.
 
 Definitions travel separately (`currency_definitions`): to a friend, those
 of the defined currencies in records between the two and in what this user
@@ -29,32 +28,10 @@ import { isAcceptedFriendshipStatus } from "./utils/friendships.js";
 import { normalizeSharedCurrencies } from "./models/data-model.js";
 import { MessageType } from "./peer/messages.js";
 import { upcastPayload } from "./record-versions.js";
-import { isDefinedCurrencyId } from "./currency-definitions.js";
+import { isDefinedCurrencyId, isPrivateDefinition } from "./currency-definitions.js";
 
 /**
- * This user's sharing choice per currency, the latest `currency_settings`
- * self entry for each.
- * @param {any[]} ledger
- * @param {string} myId
- * @returns {Record<string, { share: boolean, at: string }>}
- */
-export const getCurrencySettings = (ledger, myId) => {
-  /** @type {Record<string, { share: boolean, at: string }>} */
-  const settings = {};
-  (Array.isArray(ledger) ? ledger : []).forEach((entry) => {
-    if (entry?.type !== MessageType.CURRENCY_SETTINGS) return;
-    if (entry.from_user_id !== myId || entry.to_user_id !== myId) return;
-    const { currency, share } = entry.payload || {};
-    if (typeof currency !== "string" || typeof share !== "boolean") return;
-    // The author's time (signed), else when this device stored it.
-    const at = String(entry.originated_at || entry.timestamp || entry.created_at || "");
-    if (!settings[currency] || settings[currency].at < at) settings[currency] = { share, at };
-  });
-  return settings;
-};
-
-/**
- * The definitions carried by this user's `currency_settings` self entries:
+ * The definitions carried by this user's `currency_defined` self entries:
  * the currencies they defined, on whichever device. Unchecked; callers check
  * each against its id before storing it.
  * @returns {Array<{ id: string, definition: unknown }>}
@@ -63,7 +40,7 @@ export const getSelfDefinitions = (ledger, myId) =>
   (Array.isArray(ledger) ? ledger : [])
     .filter(
       (entry) =>
-        entry?.type === MessageType.CURRENCY_SETTINGS &&
+        entry?.type === MessageType.CURRENCY_DEFINED &&
         entry.from_user_id === myId &&
         entry.to_user_id === myId &&
         isDefinedCurrencyId(entry.payload?.currency) &&
@@ -72,17 +49,15 @@ export const getSelfDefinitions = (ledger, myId) =>
     .map((entry) => ({ id: entry.payload.currency, definition: entry.payload.definition }));
 
 /**
- * Whether this user shares a currency: their own choice when they made one,
- * else on for a standard currency, and for a defined one only when a friend
- * shares it too.
+ * Whether a currency is announced to friends: a standard one always, a
+ * defined one when its definition is known and it isn't private.
  * @param {string} code
- * @param {Record<string, { share: boolean }>} settings
- * @param {Record<string, number>} [friendsShare] How many friends share each currency.
+ * @param {Record<string, any>} [definitions] id → definition
  */
-export const isCurrencyShared = (code, settings, friendsShare = {}) => {
-  const choice = settings?.[code]?.share;
-  if (typeof choice === "boolean") return choice;
-  return isDefinedCurrencyId(code) ? (friendsShare[code] ?? 0) > 0 : true;
+export const isCurrencyShared = (code, definitions = {}) => {
+  if (!isDefinedCurrencyId(code)) return true;
+  const definition = definitions?.[code];
+  return Boolean(definition) && !isPrivateDefinition(definition);
 };
 
 /**
@@ -129,15 +104,15 @@ export const definitionsFor = ({ scope, entries, shared = {}, definitions }) => 
 };
 
 /**
- * What this user shares: per currency they share (`isCurrencyShared`), how
- * many accepted friends they hold a non-zero balance in it with.
+ * What this user shares: per currency that is shared (`isCurrencyShared`),
+ * how many accepted friends they hold a non-zero balance in it with.
  * @param {any[]} ledger
  * @param {string} myId
  * @param {any[]} friends
- * @param {Record<string, Record<string, number>>} [friendCurrencies] What each friend shares.
+ * @param {Record<string, any>} [definitions] Known definitions, id → definition.
  * @returns {Record<string, number>}
  */
-export const getMySharedCurrencies = (ledger, myId, friends, friendCurrencies = {}) => {
+export const getMySharedCurrencies = (ledger, myId, friends, definitions = {}) => {
   const accepted = new Set(
     (Array.isArray(friends) ? friends : [])
       .filter((friend) => isAcceptedFriendshipStatus(friend.friendship_status))
@@ -151,10 +126,8 @@ export const getMySharedCurrencies = (ledger, myId, friends, friendCurrencies = 
       if (amount) counts[code] = (counts[code] ?? 0) + 1;
     });
   });
-  const settings = getCurrencySettings(ledger, myId);
-  const friendsShare = countSharedCurrencies(friendCurrencies, accepted);
   Object.keys(counts).forEach((code) => {
-    if (!isCurrencyShared(code, settings, friendsShare)) delete counts[code];
+    if (!isCurrencyShared(code, definitions)) delete counts[code];
   });
   return counts;
 };

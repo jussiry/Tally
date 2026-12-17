@@ -9,10 +9,10 @@ Setup: Alice and Carol are friends of Bob, not of each other.
      counts the record: Alice owes him 2 🧹.
   3. Bob records 1 🧹 to Carol. Carol never talked to Alice, yet gets the
      definition from Bob: definitions travel with the records.
-  4. Private: nobody announces 🧹 to friends. Alice switched sharing off, and
-     Bob and Carol only received records in it.
-  5. Alice turns sharing on. Bob learns she shares it, which makes it shared
-     for him too, and Carol then hears of it from Bob.
+  4. Private: nobody announces 🧹 to friends, neither Alice nor Bob, who holds
+     tallies in it with both. Privacy is part of the definition.
+  5. A public currency defined the same way is announced: Alice defines ☕,
+     pays Bob in it, and Bob learns she shares it.
 */
 
 const { ALICE, BOB, CAROL } = require("../fixtures/paired-friends.cjs");
@@ -111,7 +111,8 @@ module.exports = {
   },
 };
 
-const BROOM = { symbol: "🧹", decimals: 0, meaning: "Cleaning the whole flat once: kitchen, bathroom and floors." };
+const BROOM = { symbol: "🧹", decimals: 0, meaning: "Cleaning the whole flat once: kitchen, bathroom and floors.", private: true };
+const COFFEE = { symbol: "☕", decimals: 0, meaning: "One cup of coffee." };
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -133,7 +134,7 @@ const runPhases = async ({ assert, createSeededClient }, clients) => {
   // --- 1. Alice defines a private currency ---------------------------------
   const defined = await alice.page.evaluate(async (definition) => {
     const { defineCurrency } = await import("/dist/js/commands/currency.js");
-    return defineCurrency({ ...definition, share: false });
+    return defineCurrency(definition);
   }, BROOM);
   assert.ok(/^cur_[0-9a-f]{64}$/.test(defined?.id || ""), `defined (${JSON.stringify(defined)})`);
   const id = defined.id;
@@ -176,18 +177,19 @@ const runPhases = async ({ assert, createSeededClient }, clients) => {
   assert.equal(bobQuiet.shared[A]?.[id], undefined, "Alice doesn't announce her private currency");
   assert.equal(carolQuiet.shared[B]?.[id], undefined, "Bob doesn't announce a currency nobody shares with him");
 
-  // --- 5. Alice turns sharing on --------------------------------------------
-  await alice.page.evaluate(async (currency) => {
-    const { setCurrencySharing } = await import("/dist/js/commands/currency.js");
-    await setCurrencySharing(currency, true);
-  }, id);
+  // --- 5. A public defined currency is announced -------------------------
+  const coffee = await alice.page.evaluate(async ({ definition, friendId }) => {
+    const { defineCurrency } = await import("/dist/js/commands/currency.js");
+    const { createTransaction } = await import("/dist/js/commands/transaction.js");
+    const result = await defineCurrency(definition);
+    await createTransaction({ friendId, amount: 1, message: "Monday", currency: result.id });
+    return result;
+  }, { definition: COFFEE, friendId: B });
   await waitFor(
-    async () => ((await snapshot(bob)).shared[A]?.[id] === 1 ? true : null),
-    { label: "Bob learns Alice shares 🧹 with one friend" }
+    async () => ((await snapshot(bob)).shared[A]?.[coffee.id] === 1 ? true : null),
+    { label: "Bob learns Alice shares ☕" }
   );
-  await waitFor(
-    async () => ((await snapshot(carol)).shared[B]?.[id] === 2 ? true : null),
-    { label: "then Carol hears from Bob: 🧹 with two friends" }
-  );
+  const bobFinal = await snapshot(bob);
+  assert.equal(bobFinal.shared[A]?.[id], undefined, "while 🧹 stays unannounced");
   return { id };
 };

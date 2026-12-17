@@ -132,7 +132,7 @@ export const getRealtimeSnapshot = async () => {
     // default when absent, so this is already a clean list.
     stunServers: Array.isArray(state.stun_servers) ? state.stun_servers : [],
     // The currencies this user shares with friends (TIP-11 §Sharing).
-    sharedCurrencies: getMySharedCurrencies(state.ledger, state.user.id, friends, state.friend_currencies),
+    sharedCurrencies: getMySharedCurrencies(state.ledger, state.user.id, friends, state.currency_definitions),
     // Definitions of defined currencies this device holds, for friends and
     // own devices that lack them (TIP-11 §How definitions travel).
     currencyDefinitions: state.currency_definitions || {},

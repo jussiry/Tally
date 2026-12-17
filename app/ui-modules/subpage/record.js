@@ -91,11 +91,10 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
     pageDraft.note = messageEl.value;
   });
 
-  // The header: the currency chooser, then the QR scanner.
+  // The header: the QR scanner. The currency is chosen from the amount row.
   const headerRightEl = root.querySelector('[data-slot="subpage-header-right"]');
   if (headerRightEl) {
     headerRightEl.innerHTML = `
-      <span data-slot="page-currency"></span>
       <button class="send-scan-button" type="button" data-action="scan-send-qr" aria-label="Scan QR code">
         <svg class="send-scan-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
           <use href="#icon-qr-scan" />
@@ -105,7 +104,6 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
   }
   const pageCurrency = mountPageCurrencyChooser(root, data, {
     key: "record",
-    host: root.querySelector('[data-slot="page-currency"]'),
     onChoose: (code) => void setActiveCurrency(code),
   });
   const currency = pageCurrency.currency;

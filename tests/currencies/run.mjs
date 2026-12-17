@@ -321,51 +321,43 @@ check("an unknown defined currency shows the currency sign", money.formatAmount(
 check("v2 records in it are valid", valid("transaction_created", { transaction_id: "t", ...moneyPayload(250, hourId) }), true);
 check("your own unused defined currencies come after shared, before the presets", orderCurrencies({ shared: { USD: 2 }, defined: [hourId] }).slice(0, 3), ["USD", hourId, "EUR"]);
 
-// --- Sharing settings (TIP-11 §Sharing) ------------------------------------
+check("private is part of the id", (await defs.currencyIdOf({ ...hour, private: true })) === hourId, false);
+check("private: false is the same as leaving it out", await defs.currencyIdOf({ ...hour, private: false }), hourId);
+check("a private definition keeps the flag", defs.normalizeDefinition({ ...hour, private: true }).private, true);
+check("a public one has no flag at all", "private" in defs.normalizeDefinition({ ...hour, private: "yes" }), false);
 
-// As stored: the author's time is `originated_at`, newest entries first.
-const setting = (id, currency, share, at, extra = {}) => ({
-  id, type: "currency_settings", from_user_id: "me", to_user_id: "me", originated_at: at, timestamp: at, payload: { currency, share, ...extra },
+// --- Privacy and self entries (TIP-11 §Sharing) -----------------------------
+
+const defined = (id, currency, definition, from = "me") => ({
+  id, type: "currency_defined", from_user_id: from, to_user_id: from, payload: { currency, definition },
 });
-const settingsLedger = [
-  setting("s2", hourId, false, "2026-01-02T00:00:00Z"),
-  setting("s1", hourId, true, "2026-01-01T00:00:00Z", { definition: hour }),
-  setting("s3", "USD", false, "2026-01-01T00:00:00Z"),
-  { ...setting("s4", "SEK", false, "2026-01-01T00:00:00Z"), from_user_id: "bob" },
-];
-check("the latest setting wins", sharing.getCurrencySettings(settingsLedger, "me")[hourId].share, false);
-check("someone else's entry isn't a setting", "SEK" in sharing.getCurrencySettings(settingsLedger, "me"), false);
-check("a setting carries a defined currency's definition", sharing.getSelfDefinitions(settingsLedger, "me").map(({ id }) => id), [hourId]);
-check("currency_settings passes the value rules", valid("currency_settings", { currency: hourId, share: true, definition: hour }), true);
-check("without a share choice it doesn't", valid("currency_settings", { currency: hourId }), false);
-const broom = { symbol: "🧹", decimals: 0, meaning: "Cleaning the flat once." };
+const selfLedger = [defined("s1", hourId, hour), defined("s2", hourId, hour, "bob")];
+check("a currency_defined entry carries the definition", sharing.getSelfDefinitions(selfLedger, "me").map(({ id }) => id), [hourId]);
+check("currency_defined passes the value rules", valid("currency_defined", { currency: hourId, definition: hour }), true);
+check("…only for a defined currency", valid("currency_defined", { currency: "EUR", definition: hour }), false);
+const broom = { symbol: "🧹", decimals: 0, meaning: "Cleaning the flat once.", private: true };
 const otherId = await defs.currencyIdOf(broom);
 // Known here, so its records count in tallies.
 money.addDefinedCurrencies({ [otherId]: defs.normalizeDefinition(broom) });
-check("a standard currency is shared by default", sharing.isCurrencyShared("EUR", {}), true);
-check("a defined one isn't, unless a friend shares it", sharing.isCurrencyShared(otherId, {}), false);
-check("…which makes it shared", sharing.isCurrencyShared(otherId, {}, { [otherId]: 1 }), true);
-check("an explicit choice wins", sharing.isCurrencyShared("EUR", { EUR: { share: false } }), false);
+const known = { [hourId]: defs.normalizeDefinition(hour), [otherId]: defs.normalizeDefinition(broom) };
+check("a standard currency is shared", sharing.isCurrencyShared("EUR", known), true);
+check("a public defined one is shared", sharing.isCurrencyShared(hourId, known), true);
+check("a private one never is", sharing.isCurrencyShared(otherId, known), false);
+check("nor one whose definition hasn't arrived", sharing.isCurrencyShared(`cur_${"1".repeat(64)}`, known), false);
 const privacyLedger = [
   tx("bob", "me", { transaction_id: "p1", ...moneyPayload(3, otherId) }),
   tx("bob", "me", { transaction_id: "p2", ...moneyPayload(500, "USD") }),
-  tx("bob", "me", { transaction_id: "p3", ...moneyPayload(500, "EUR") }),
-  setting("s5", "USD", false, "2026-01-01T00:00:00Z"),
+  tx("bob", "me", { transaction_id: "p3", ...moneyPayload(200, hourId) }),
 ];
 check(
-  "private currencies aren't announced: a defined one nobody shares, and one switched off",
-  sharing.getMySharedCurrencies(privacyLedger, "me", shareState.user.friends),
-  { EUR: 1 }
+  "a private currency isn't announced, a public defined one is",
+  sharing.getMySharedCurrencies(privacyLedger, "me", shareState.user.friends, known),
+  { USD: 1, [hourId]: 1 }
 );
-check(
-  "a defined currency a friend shares is passed on",
-  sharing.getMySharedCurrencies(privacyLedger, "me", shareState.user.friends, { bob: { [otherId]: 2 } }),
-  { [otherId]: 1, EUR: 1 }
-);
-check("defined currencies named in records", [...sharing.definedCurrenciesIn(privacyLedger)], [otherId]);
+check("defined currencies named in records", [...sharing.definedCurrenciesIn(privacyLedger)].sort(), [otherId, hourId].sort());
 check(
   "a friend is given the definitions in your records with them",
-  Object.keys(sharing.definitionsFor({ scope: "friend", entries: privacyLedger, definitions: { [otherId]: {}, [hourId]: {} } })),
+  Object.keys(sharing.definitionsFor({ scope: "friend", entries: privacyLedger.slice(0, 2), definitions: { [otherId]: {}, [hourId]: {} } })),
   [otherId]
 );
 check(

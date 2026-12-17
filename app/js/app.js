@@ -26,7 +26,7 @@ import { createRecurringPayment } from "./commands/recurring-payment.js";
 import { describeSchedule } from "./recurring.js";
 import { updateTrustLimit } from "./commands/trust-limit.js";
 import { bindTally, initTallyToggles, tallyCurrencyDetail } from "../ui-modules/tally-page/index.js";
-import { bindFriends, friendsCurrencyDetail } from "../ui-modules/friends-page/index.js";
+import { bindFriends } from "../ui-modules/friends-page/index.js";
 import { mountCurrencyChooser, usageText } from "../ui-modules/components/currency-chooser.js";
 import { setActiveCurrency } from "./commands/currency.js";
 import { bindLogs } from "../ui-modules/logs-page/index.js";
@@ -41,7 +41,6 @@ import { bindRequest } from "../ui-modules/subpage/request.js";
 import { bindTrust } from "../ui-modules/subpage/trust.js";
 import { bindTransfer } from "../ui-modules/subpage/transfer.js";
 import { bindNotificationSettings } from "../ui-modules/subpage/notifications.js";
-import { bindCurrencies } from "../ui-modules/subpage/currencies.js";
 import { bindSendLink } from "../ui-modules/subpage/send-link.js";
 import { setupSubpageTitleExpand } from "../ui-modules/subpage/subpage-title.js";
 import { applyDevSeedIfRequested } from "./dev/seed.js";
@@ -89,7 +88,6 @@ const templatePaths = {
   transfer: "ui-modules/subpage/transfer.html",
   sendLink: "ui-modules/subpage/send-link.html",
   notifications: "ui-modules/subpage/notifications.html",
-  currencies: "ui-modules/subpage/currencies.html",
   trustLimitField: "ui-modules/subpage/trust-limit-field.html",
   trustExplainer: "ui-modules/subpage/trust-explainer.html",
   tallyActions: "ui-modules/components/tally-actions.html",
@@ -103,11 +101,11 @@ const pageBinders = {
 };
 
 // The currency chooser in the header's top right corner (TIP-11): on the
-// Tally and Friends pages, each with its own detail per currency; empty on
-// every other page.
+// Tally page with your tally per currency, on the Friends page with only the
+// friend count every row has; empty on every other page.
 const headerCurrencyDetails = {
   tally: tallyCurrencyDetail,
-  friends: friendsCurrencyDetail,
+  friends: () => null,
 };
 const mountHeaderCurrency = (route, data) => {
   const slot = document.querySelector('[data-slot="header-currency"]');
@@ -123,6 +121,7 @@ const mountHeaderCurrency = (route, data) => {
     order: data.currencies.order,
     detail: describe(data),
     usage: (code) => usageText(data, code),
+    currencies: data.currencies,
     onChoose: (code) => void setActiveCurrency(code),
   });
 };
@@ -274,9 +273,6 @@ const parseRoute = () => {
   }
   if (hash === "notifications") {
     return createSubpageRoute(Route.NOTIFICATIONS);
-  }
-  if (hash === "currencies") {
-    return createSubpageRoute(Route.CURRENCIES);
   }
   if (hash.startsWith("send-link")) {
     return createSubpageRoute(Route.SEND_LINK, null, hash.split("/")[1] || null);
@@ -487,12 +483,6 @@ const loadPage = async (route) => {
       renderSubpageContent(pageView, notificationsHtml);
       bindNotificationSettings(pageView, data);
       document.title = "Tally — Notifications";
-      setFallbackBackNavigation(pageView);
-    } else if (route.type === Route.CURRENCIES) {
-      const currenciesHtml = await fetchTemplate(templatePaths.currencies);
-      renderSubpageContent(pageView, currenciesHtml);
-      bindCurrencies(pageView, data);
-      document.title = "Tally — Currencies";
       setFallbackBackNavigation(pageView);
     } else if (route.type === Route.TRUST) {
       const [trustHtml, trustLimitFieldHtml, trustExplainerHtml] = await Promise.all([
