@@ -50,6 +50,9 @@ export const MessageType = Object.freeze({
   ROUTED_CANCEL: "routed_cancel",
   ROUTED_STATUS: "routed_status",
   ROUTED_RECEIVED: "routed_received",
+  // The currencies a user holds balances in, for their friends' currency
+  // choosers (TIP-11 §Sharing; js/currency-sharing.js). Ephemeral.
+  CURRENCIES_SHARED: "currencies_shared",
   PING: "ping",
   PONG: "pong",
   RECEIVED: "received",
@@ -74,6 +77,7 @@ const NON_DURABLE_PEER_MESSAGE_TYPES = new Set([
   MessageType.RECEIVED,
   MessageType.SYNC_HELLO,
   MessageType.SYNC_DATA,
+  MessageType.CURRENCIES_SHARED,
   // Routing and routed-payment messages carry their own proofs where they
   // need one (a signed leg, a commit-key signature), so the transport adds
   // no authorship proof to them.

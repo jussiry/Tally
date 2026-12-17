@@ -38,7 +38,7 @@ import { routeOutboundEntry } from "../peer/handlers.js";
 
 // The limit an accept echoes back: the home currency's, as version 1.
 const acceptedLimitPayload = (friend) =>
-  limitPayload(getTrustLimit(friend, HOME_CURRENCY), HOME_CURRENCY, "trust_credit_limit_eur", "trust_limit");
+  limitPayload(getTrustLimit(friend, HOME_CURRENCY), HOME_CURRENCY, "trust_limit");
 
 /**
  * @param {{ friendId: string, trustLimit?: number, name?: string, relays?: string[], claimProof?: string }} options
@@ -99,7 +99,6 @@ export const createFriend = async ({ friendId, trustLimit, name, relays, claimPr
       ...limitPayload(
         hasTrustLimit ? normalizedTrustLimit : 0,
         HOME_CURRENCY,
-        "suggested_credit_limit_eur",
         "suggested_trust_limit"
       ),
       // TIP-4: the secret of a claim link, so the sender accepts at once.

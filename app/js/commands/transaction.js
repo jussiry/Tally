@@ -12,7 +12,7 @@ transaction was created on this device or received via self-mesh sync.
 @category command
 */
 
-import { HOME_CURRENCY, moneyPayload, toMinor } from "../money.js";
+import { HOME_CURRENCY, isKnownCurrency, moneyPayload, toMinor } from "../money.js";
 import { MessageType } from "../peer/messages.js";
 import { isAcceptedFriendshipStatus } from "../utils/friendships.js";
 import { asTrimmedString, createId, hasUser } from "../state-utils.js";
@@ -27,10 +27,11 @@ import { appendLedgerEntryFromMessage } from "../ledger.js";
 import { routeOutboundEntry } from "../peer/handlers.js";
 import { findPaymentRoute, startRoutedPayment } from "../routed/payments.js";
 
-/** `amount` is a decimal amount as typed, in the home currency. */
-export const createTransaction = async ({ friendId, amount, message }) => {
+/** `amount` is a decimal amount as typed, in `currency` (the home currency by default). */
+export const createTransaction = async ({ friendId, amount, message, currency = HOME_CURRENCY }) => {
   const normalizedFriendId = asTrimmedString(friendId);
-  const normalizedAmount = toMinor(amount, HOME_CURRENCY);
+  if (!isKnownCurrency(currency)) return loadData();
+  const normalizedAmount = toMinor(amount, currency);
   if (!normalizedFriendId || !(normalizedAmount > 0)) {
     return loadData();
   }
@@ -59,7 +60,7 @@ export const createTransaction = async ({ friendId, amount, message }) => {
     type: MessageType.TRANSACTION_CREATED,
     payload: {
       transaction_id: transactionId,
-      ...moneyPayload(normalizedAmount, HOME_CURRENCY),
+      ...moneyPayload(normalizedAmount, currency),
       date,
       note,
       message: trimmedMessage,
@@ -72,14 +73,15 @@ export const createTransaction = async ({ friendId, amount, message }) => {
 };
 
 /**
- * A route of friends to `payeeId` with enough trust for `amount` (a decimal
- * amount as typed, in the home currency): `{ route_id, first_hop, legs }`,
- * or null.
+ * A route of friends to `payeeId` with enough trust in `currency` for
+ * `amount` (a decimal amount as typed): `{ route_id, first_hop, legs }`, or
+ * null.
  */
-export const findRoutedPaymentRoute = async ({ payeeId, payeeName = "", amount }) => {
-  const minor = toMinor(amount, HOME_CURRENCY);
+export const findRoutedPaymentRoute = async ({ payeeId, payeeName = "", amount, currency = HOME_CURRENCY }) => {
+  if (!isKnownCurrency(currency)) return null;
+  const minor = toMinor(amount, currency);
   if (!asTrimmedString(payeeId) || !(minor > 0)) return null;
-  return findPaymentRoute({ payeeId, payeeName, amount: minor, currency: HOME_CURRENCY });
+  return findPaymentRoute({ payeeId, payeeName, amount: minor, currency });
 };
 
 /**
@@ -87,8 +89,9 @@ export const findRoutedPaymentRoute = async ({ payeeId, payeeName = "", amount }
  * `{ id }` once the proposal is on its way, or `{ error }`; progress comes
  * through subscribeRoutedPayments (js/routed/payments.js).
  */
-export const createRoutedPayment = async ({ payeeId, payeeName = "", amount, note = "", route }) => {
-  const minor = toMinor(amount, HOME_CURRENCY);
+export const createRoutedPayment = async ({ payeeId, payeeName = "", amount, note = "", route, currency = HOME_CURRENCY }) => {
+  if (!isKnownCurrency(currency)) return { error: "invalid" };
+  const minor = toMinor(amount, currency);
   if (!asTrimmedString(payeeId) || !(minor > 0) || !route) return { error: "invalid" };
-  return startRoutedPayment({ payeeId, payeeName, amount: minor, currency: HOME_CURRENCY, note, route });
+  return startRoutedPayment({ payeeId, payeeName, amount: minor, currency, note, route });
 };

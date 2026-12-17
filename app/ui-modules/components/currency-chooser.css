@@ -1,0 +1,208 @@
+/*
+The currency chooser (currency-chooser.js): a compact button with the active
+currency, and the menu it opens, fixed on top of the page.
+*/
+
+.currency-chooser-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 34px;
+  padding: 4px 8px 4px 11px;
+  border: 1px solid rgba(17, 17, 17, 0.08);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 6px 14px rgba(15, 12, 8, 0.08);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.currency-chooser-button:focus-visible {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.currency-chooser-symbol {
+  font-size: 16px;
+  line-height: 1;
+}
+
+.currency-chooser-code {
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.currency-chooser-caret {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.currency-chooser-button[aria-expanded="true"] .currency-chooser-caret {
+  transform: rotate(180deg);
+}
+
+/* In the header's top right corner (Tally and Friends pages). */
+.header-currency:empty {
+  display: none;
+}
+
+/* In a subpage header, next to the scan button (Record and Request): a
+   square like it, the symbol above the code, so the title keeps its room. */
+.subpage-header-right .currency-chooser-button {
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  min-width: 50px;
+  height: 50px;
+  padding: 4px 7px;
+  border-radius: 12px;
+  box-shadow: 0 12px 26px rgba(15, 12, 8, 0.12);
+}
+
+.subpage-header-right .currency-chooser-symbol {
+  font-size: 19px;
+}
+
+.subpage-header-right .currency-chooser-code {
+  font-size: 10px;
+}
+
+.subpage-header-right .currency-chooser-caret {
+  display: none;
+}
+
+.currency-menu {
+  position: fixed;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 18px 40px rgba(15, 12, 8, 0.2);
+}
+
+.currency-menu-item {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 6px 10px 6px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.currency-menu-item:hover,
+.currency-menu-item:focus-visible {
+  background: var(--accent-faint);
+  outline: none;
+}
+
+.currency-menu-item.is-active {
+  background: var(--accent-faint);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.currency-menu-symbol {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: rgba(17, 17, 17, 0.05);
+  font-size: 15px;
+  font-weight: 700;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+/* "ksat", "CHF", "MX$": smaller, to fit the circle. */
+.currency-menu-symbol.is-long {
+  font-size: 11px;
+}
+
+.currency-menu-symbol .currency-icon {
+  width: 22px;
+  height: 22px;
+  vertical-align: 0;
+}
+
+.currency-menu-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.currency-menu-name small {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.currency-menu-detail {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.currency-menu-detail.pos { color: var(--ok); }
+.currency-menu-detail.neg { color: var(--danger); }
+
+.currency-menu-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  padding: 6px 4px 2px;
+  border-top: 1px solid rgba(17, 17, 17, 0.08);
+}
+
+.currency-menu-more,
+.currency-menu-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--accent-deep);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.currency-menu-new {
+  margin-left: auto;
+}
+
+.currency-menu-new svg {
+  width: 18px;
+  height: 18px;
+}
+
+.currency-menu-more:hover,
+.currency-menu-new:hover {
+  background: var(--accent-faint);
+}

@@ -11,6 +11,7 @@ const { createTwoClientHarness } = require("./harness.cjs");
 const DEFAULT_SCENARIO = "friend-request-online";
 
 const BUILT_IN_SCENARIOS = {
+  currencies: path.join(__dirname, "scenarios", "currencies.cjs"),
   "friend-request-online": path.join(
     __dirname,
     "scenarios",

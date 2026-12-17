@@ -144,6 +144,6 @@ export const queueTrustLimitSuggestion = async (state, friendId, trustLimit, cur
   return queuePeerMessage(state, {
     toUserId: friendId,
     type: MessageType.TRUST_LIMIT_SUGGESTION,
-    payload: limitPayload(trustLimit, currency, "credit_limit_eur", "trust_limit"),
+    payload: limitPayload(trustLimit, currency, "trust_limit"),
   });
 };

@@ -5,7 +5,7 @@ It returns key form elements to the caller so submit behavior can be handled by 
 @category ui
 */
 
-import { HOME_CURRENCY, fromMinor, getCurrency } from "../../js/money.js";
+import { fromMinor, getCurrency } from "../../js/money.js";
 
 export const bindTrust = (root, data, friendId) => {
   const titleEl = root.querySelector('[data-bind="page-title"]');
@@ -22,9 +22,13 @@ export const bindTrust = (root, data, friendId) => {
     titleEl.textContent = `Trust agreement with ${friendName}`;
   }
 
+  // The active currency's limit (TIP-11: limits are per currency).
+  const currency = data.totals.currency;
+  const labelEl = limitInput?.closest("label")?.querySelector(".form-label");
+  if (labelEl) labelEl.textContent = `Trust limit (${getCurrency(currency)?.symbol.trim() ?? currency})`;
   if (limitInput) {
     limitInput.value = trustLimit
-      ? fromMinor(trustLimit, HOME_CURRENCY).toFixed(getCurrency(HOME_CURRENCY)?.decimals ?? 2)
+      ? fromMinor(trustLimit, currency).toFixed(getCurrency(currency)?.decimals ?? 2)
       : "";
   }
 

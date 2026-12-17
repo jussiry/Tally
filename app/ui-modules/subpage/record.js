@@ -5,6 +5,8 @@ Only accepted friendships can be used for transactions, so the binder also owns 
 
 The submit button label names the chosen friend. Opened from a friend page (`#record/<friendId>`) that friend is preselected; opened from the Tally page the select starts on "Choose friend…" and the submit stays disabled until a friend and a positive amount are given (see `bindFriendSelect`).
 
+The currency is the active one (TIP-11). A chooser in the page header, also opened from the currency next to the amount, switches it; the chosen friend's currencies come first. Switching redraws the page, so what was typed (friend, amount, note) is kept in `draft` until the user leaves the page.
+
 Someone who isn't a friend can be paid through a route of friends (TIP-7): choosing "Key or link" (the first entry in the select) and entering their key or payment link, scanning their QR code, opening their payment link (`#pay?key=…`, made on Request → Via friends), or opening `#record/<their key>`, puts them in a key field in place of the select, named "Dave (via friends)", and switches the page to routed mode (record-routed.js), where "Pay Dave" finds a route and pays along it.
 @category ui
 */
@@ -16,6 +18,22 @@ import { bindFriendSelect, bindOwesPreview } from "../components/owes-sentence.j
 import { randomNotePlaceholder } from "../../js/utils/note-placeholders.js";
 import { mountRecurrenceField } from "../components/recurrence-field.js";
 import { bindRoutedPayment, getRoutedPageState } from "./record-routed.js";
+import { mountPageCurrencyChooser } from "../components/currency-chooser.js";
+import { setActiveCurrency } from "../../js/commands/currency.js";
+import { isKnownCurrency } from "../../js/money.js";
+
+/**
+ * What was typed on the open Record page, kept across its redraws (a data
+ * change, a peer status change, a currency switch) and dropped when the user
+ * leaves the page.
+ * @type {null | { friendId: string, amount: string, note: string }}
+ */
+let draft = null;
+if (typeof window !== "undefined") {
+  window.addEventListener("hashchange", () => {
+    draft = null;
+  });
+}
 
 // A key that could be someone to pay through a route: not a friend's, but a key.
 const looksLikeKey = (value) => typeof value === "string" && /^npub1[02-9ac-hj-np-z]{20,}$/.test(value);
@@ -59,6 +77,39 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
   if (titleEl) titleEl.textContent = "Send a signed record";
   if (messageEl) messageEl.placeholder = randomNotePlaceholder();
 
+  const redrawn = Boolean(draft);
+  draft ??= { friendId: "", amount: "", note: "" };
+  const pageDraft = draft;
+  if (redrawn) {
+    if (amountEl) amountEl.value = pageDraft.amount;
+    if (messageEl) messageEl.value = pageDraft.note;
+  }
+  amountEl?.addEventListener("input", () => {
+    pageDraft.amount = amountEl.value;
+  });
+  messageEl?.addEventListener("input", () => {
+    pageDraft.note = messageEl.value;
+  });
+
+  // The header: the currency chooser, then the QR scanner.
+  const headerRightEl = root.querySelector('[data-slot="subpage-header-right"]');
+  if (headerRightEl) {
+    headerRightEl.innerHTML = `
+      <span data-slot="page-currency"></span>
+      <button class="send-scan-button" type="button" data-action="scan-send-qr" aria-label="Scan QR code">
+        <svg class="send-scan-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+          <use href="#icon-qr-scan" />
+        </svg>
+      </button>
+    `;
+  }
+  const pageCurrency = mountPageCurrencyChooser(root, data, {
+    key: "record",
+    host: root.querySelector('[data-slot="page-currency"]'),
+    onChoose: (code) => void setActiveCurrency(code),
+  });
+  const currency = pageCurrency.currency;
+
   // Tally diff preview — the user (debtor) goes negative, the friend (creditor)
   // goes positive by the same amount. The shared bindOwesPreview helper keeps
   // the preview row in sync with the amount input.
@@ -70,6 +121,7 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
     amountEl,
     debtorAmountEl: previewUserAmountEl,
     creditorAmountEl: previewFriendAmountEl,
+    currency,
   });
 
   if (messageEl) {
@@ -106,6 +158,7 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
   // Routed mode: the selected person is someone to pay through friends.
   const recurrenceSlotEl = root.querySelector('[data-slot="recurrence"]');
   const statusEl = root.querySelector('[data-bind="routed-status"]');
+  /** @type {any} */
   let routedPayee = null;
   // Someone to pay through friends: a key that is neither a friend's nor this user's own.
   const isRoutedPayeeKey = (id) =>
@@ -161,6 +214,7 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
     messageEl,
     getPayee: () => (routedPayee ? { id: routedPayee.person_id, name: routedPayee.payee_name } : null),
     friendName: friendNameById,
+    currency,
   });
 
   let isRecurring = false;
@@ -206,13 +260,18 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
     `;
   };
 
+  const draftFriendId = acceptedFriends.some((friend) => friend.person_id === pageDraft.friendId)
+    ? pageDraft.friendId
+    : "";
   bindFriendSelect({
     selectEl,
     friends: acceptedFriends,
-    friendId: resumed && !friendId ? resumed.id : friendId,
+    friendId: draftFriendId || (resumed && !friendId ? resumed.id : friendId),
     amountEl,
     submitEl,
     onChange: (friend) => {
+      if (friend) pageDraft.friendId = friend.person_id;
+      pageCurrency.setFriend(friend);
       routedPayee = friend?.routed ? friend : null;
       // A routed payment is one-off: no schedule.
       if (recurrenceSlotEl) recurrenceSlotEl.hidden = Boolean(routedPayee);
@@ -226,16 +285,6 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
   });
 
   // --- QR code scanning ---
-  const headerRightEl = root.querySelector('[data-slot="subpage-header-right"]');
-  if (headerRightEl) {
-    headerRightEl.innerHTML = `
-      <button class="send-scan-button" type="button" data-action="scan-send-qr" aria-label="Scan QR code">
-        <svg class="send-scan-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-          <use href="#icon-qr-scan" />
-        </svg>
-      </button>
-    `;
-  }
   const scanQrButtonEl = root.querySelector('[data-action="scan-send-qr"]');
   const scannerSectionEl = root.querySelector('[data-section="send-qr-scanner"]');
   const qrReaderEl = root.querySelector('[data-bind="send-qr-reader"]');
@@ -321,6 +370,9 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
       messageEl.dispatchEvent(new Event("input", { bubbles: true }));
     }
     selectPayee(payeeId);
+    if (payeeId && parsed.currency && parsed.currency !== currency && isKnownCurrency(parsed.currency)) {
+      void setActiveCurrency(parsed.currency);
+    }
   };
 
   selectEl?.addEventListener("change", () => {
@@ -361,6 +413,12 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
     const parsed = parseIouUri(text);
     if (!parsed || !parsed.key) {
       return false;
+    }
+    // A code in another currency switches the page to it; the redraw that
+    // follows applies the code again (a link stays in the URL, a scan in
+    // `draft` and record-routed.js).
+    if (parsed.currency && parsed.currency !== currency && isKnownCurrency(parsed.currency)) {
+      void setActiveCurrency(parsed.currency);
     }
     if (acceptedFriends.some((friend) => !friend.routed && friend.person_id === parsed.key)) {
       setKeyMode(false);
@@ -445,6 +503,7 @@ export const bindRecord = (root, data, friendId, payUri = null) => {
         friendId: routedPayee ? "" : selectEl?.value || "",
         amount,
         message,
+        currency,
         schedule: routedPayee ? null : recurrence.getSchedule(),
       };
     },

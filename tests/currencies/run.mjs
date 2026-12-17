@@ -53,9 +53,9 @@ check("ksat typed", toMinor("12.5", "KSAT"), 12500);
 check("timebank hour", formatAmount(150, "HOUR"), "1.50 h");
 check("HOUR as version 2", moneyPayload(25, "HOUR"), { v: 2, amount: 25, currency: "HOUR" });
 check("won have no decimals", formatAmount(5000, "KRW"), "₩5000");
-check("euros written as version 1", moneyPayload(1250, "EUR"), { amount_eur: 12.5 });
-check("other currencies only as version 2", moneyPayload(1250, "USD"), { v: 2, amount: 1250, currency: "USD" });
-check("euro limit as version 1", limitPayload(5000, "EUR", "credit_limit_eur", "trust_limit"), { credit_limit_eur: 50 });
+check("euros written as version 2", moneyPayload(1250, "EUR"), { v: 2, amount: 1250, currency: "EUR" });
+check("other currencies as version 2", moneyPayload(1250, "USD"), { v: 2, amount: 1250, currency: "USD" });
+check("euro limit as version 2", limitPayload(5000, "EUR", "trust_limit"), { v: 2, trust_limit: { amount: 5000, currency: "EUR" } });
 
 // --- Upcasting ------------------------------------------------------------
 
@@ -102,6 +102,10 @@ check("unknown version rejected", valid("name_changed", { v: 3, name: "x" }), fa
 // What an app from before TIP-11 sees in a version 2 record: no amount_eur,
 // so its own value rule fails and it drops the record.
 check("v2 carries no amount_eur", "amount_eur" in moneyPayload(200, "USD"), false);
+check("v2 euros carry no amount_eur", "amount_eur" in moneyPayload(200, "EUR"), false);
+check("v2 euro transaction accepted", valid("transaction_created", { transaction_id: "t", ...moneyPayload(500, "EUR") }), true);
+check("v2 euro limit accepted", valid("credit_limit_suggestion", limitPayload(5000, "EUR", "trust_limit")), true);
+check("v2 zero accept limit accepted", valid("friend_accept", { accepter_name: "B", ...limitPayload(0, "EUR", "trust_limit") }), true);
 
 // --- Balances ---------------------------------------------------------------
 
@@ -191,6 +195,88 @@ check("contact back links too", migrated.state.contacts[BOB].friends[0].trust_li
 check("a changed tally is noted", migrated.notes, [
   "npub_bob: the tally was €42.00, the records on this device add up to €0.00",
 ]);
+
+// --- The currency chooser's order (Part 2) -----------------------------------
+
+const { orderCurrencies, friendCurrencies, currenciesWithTally } = await import(
+  "../../app/dist/js/utils/currency-order.js"
+);
+const { getMySharedCurrencies, applySharedCurrencies, countSharedCurrencies } = await import(
+  "../../app/dist/js/currency-sharing.js"
+);
+const { encodePayUri, parseIouUri } = await import("../../app/dist/js/utils/qr-uri.js");
+
+const presets = orderCurrencies();
+check("presets first, in their set order", presets.slice(0, 7), ["EUR", "USD", "HOUR", "KSAT", "BTC", "XAU", "XAG"]);
+check("then the other fiat currencies by code", presets.slice(7, 10), ["AUD", "BRL", "CAD"]);
+check("every standard currency once", new Set(presets).size, presets.length);
+check(
+  "tallies first, largest in whole units (€50 before ₿0.001 = 100 000 sat)",
+  currenciesWithTally({ BTC: { total: 100000, gross: 100000 }, EUR: { total: -5000, gross: 5000 } }),
+  ["EUR", "BTC"]
+);
+check(
+  "a tally that nets to zero still counts, after net ones",
+  currenciesWithTally({ USD: { total: 0, gross: 2000 }, SEK: { total: 100, gross: 100 } }),
+  ["SEK", "USD"]
+);
+check(
+  "then currencies friends share, most shared first",
+  orderCurrencies({ tallies: { USD: { total: 100, gross: 100 } }, shared: { HOUR: 1, KSAT: 3, USD: 5 } }).slice(0, 4),
+  ["USD", "KSAT", "HOUR", "EUR"]
+);
+check(
+  "the sentence's currencies come before everything",
+  orderCurrencies({ tallies: { USD: { total: 100, gross: 100 } }, first: ["XAU"] }).slice(0, 3),
+  ["XAU", "USD", "EUR"]
+);
+check("unknown currencies are left out", orderCurrencies({ first: ["ZZZ"] })[0], "EUR");
+check(
+  "a friend's currencies: tallies by size, then what they share",
+  friendCurrencies({ EUR: -200, HOUR: 300, USD: 0 }, { USD: 2, EUR: 1 }),
+  ["HOUR", "EUR", "USD"]
+);
+
+const shareState = {
+  user: {
+    id: "me",
+    friends: [
+      { person_id: "bob", friendship_status: "accepted" },
+      { person_id: "carol", friendship_status: "accepted" },
+      { person_id: "dave", friendship_status: "pending_incoming" },
+    ],
+  },
+  friend_currencies: {},
+};
+const shareLedger = [
+  tx("bob", "me", { transaction_id: "t1", amount_eur: 10 }),
+  // Carol's euros net to zero: nothing to share.
+  tx("carol", "me", { transaction_id: "t2", amount_eur: 5 }),
+  tx("me", "carol", { transaction_id: "t3", amount_eur: 5 }),
+  tx("bob", "me", { transaction_id: "t4", v: 2, amount: 300, currency: "HOUR" }),
+  // Dave isn't an accepted friend.
+  tx("dave", "me", { transaction_id: "t5", amount_eur: 9 }),
+];
+check(
+  "shared: currencies with a non-zero balance, counted per accepted friend",
+  Object.fromEntries(Object.entries(getMySharedCurrencies(shareLedger, "me", shareState.user.friends)).sort()),
+  { EUR: 1, HOUR: 1 }
+);
+check("a friend's list is stored", applySharedCurrencies(shareState, "bob", { currencies: { EUR: 3, HOUR: 1 } }), true);
+check("the same list again changes nothing", applySharedCurrencies(shareState, "bob", { currencies: { HOUR: 1, EUR: 3 } }), false);
+check("bad codes and counts are dropped", (applySharedCurrencies(shareState, "carol", { currencies: { usd: 2, KSAT: -1, BTC: 1.5, SEK: 2 } }), shareState.friend_currencies.carol), { SEK: 2 });
+check("a pending friend's list is ignored", applySharedCurrencies(shareState, "dave", { currencies: { EUR: 1 } }), false);
+check(
+  "how many friends share each",
+  countSharedCurrencies(shareState.friend_currencies, new Set(["bob", "carol"])),
+  { EUR: 1, HOUR: 1, SEK: 1 }
+);
+check("an empty list forgets the friend's", (applySharedCurrencies(shareState, "carol", { currencies: {} }), "carol" in shareState.friend_currencies), false);
+
+check("a pay code in euros has no currency", encodePayUri("npub1x", 5, "tea").includes("currency"), false);
+check("a pay code in hours names it", parseIouUri(encodePayUri("npub1x", 1.5, "help", { currency: "HOUR" })).currency, "HOUR");
+check("an old pay code reads as euros", parseIouUri("iou://pay?key=npub1x&amount=5").currency, "EUR");
+check("a malformed currency reads as euros", parseIouUri("iou://pay?key=npub1x&amount=5&currency=<b>").currency, "EUR");
 
 console.log(failures ? `\n${failures} failing` : "\nall passing");
 process.exit(failures ? 1 : 0);

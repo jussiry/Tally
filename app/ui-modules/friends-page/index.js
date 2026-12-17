@@ -15,13 +15,26 @@ import {
   isDeactivatedFriendshipStatus,
 } from "../../js/utils/friendships.js";
 
-// "+12.00 / 100 €": the tally, then the trust limit in whole units. Both in
-// whole smallest units of `currency`.
+// "+12.00 / 100 €": the tally, then the trust limit without trailing zeros.
+// Both in whole smallest units of `currency`. The symbol is a built-in one
+// (money.ts), or the currency's own picture.
 const formatTallyWithLimit = (tallyValue, trustLimitValue, currency = HOME_CURRENCY) => {
-  const symbol = getCurrency(currency)?.symbol.trim() ?? currency;
+  const info = getCurrency(currency);
+  const symbol = info?.symbol.trim() ?? currency;
+  const symbolHtml = info?.icon ? `<img class="currency-icon" src="${info.icon}" alt="${symbol}" />` : symbol;
   const formattedDebt = formatAmount(tallyValue, currency, "signed").replace(symbol, "").trim();
-  const trustLimit = Math.round(fromMinor(trustLimitValue || 0, currency));
-  return `${formattedDebt} <span class="trust-limit">/ ${trustLimit} ${symbol}</span>`;
+  const trustLimit = String(Number(fromMinor(trustLimitValue || 0, currency).toFixed(info?.decimals ?? 2)));
+  return `${formattedDebt} <span class="trust-limit">/ ${trustLimit} ${symbolHtml}</span>`;
+};
+
+/**
+ * The currency chooser's detail on this page: how many friends you have a
+ * tally with in each currency.
+ * @returns {(code: string) => { text: string } | null}
+ */
+export const friendsCurrencyDetail = (data) => (code) => {
+  const count = data.currencies.tallies[code]?.friends ?? 0;
+  return count ? { text: count === 1 ? "1 friend" : `${count} friends` } : null;
 };
 
 const FLOATING_BUTTON_ID = "friends-add-button-floating";
@@ -52,7 +65,7 @@ const getPendingTrustLimit = (friend) => {
   return 0;
 };
 
-const getFriendRowState = (friend) => {
+const getFriendRowState = (friend, currency) => {
   // A deactivated row looks like an active one; the section fades it.
   if (
     isAcceptedFriendshipStatus(friend.friendship_status) ||
@@ -60,7 +73,7 @@ const getFriendRowState = (friend) => {
   ) {
     const tallyValue = friend.tally;
     return {
-      amountHtml: formatTallyWithLimit(tallyValue, friend.trust_limit),
+      amountHtml: formatTallyWithLimit(tallyValue, friend.trust_limit, currency),
       amountClassName: tallyValue >= 0 ? "pos" : "neg",
     };
   }
@@ -263,7 +276,7 @@ export const bindFriends = (root, data) => {
     const amountEl = node.querySelector('[data-bind="amount"]');
     const iconEl = node.querySelector('[data-bind="friend-icon"]');
     const actionDotEl = node.querySelector('[data-bind="action-dot"]');
-    const rowState = getFriendRowState(friend);
+    const rowState = getFriendRowState(friend, data.totals.currency);
     node.addEventListener("click", () => {
       window.location.hash = `friend/${friend.person_id}`;
     });

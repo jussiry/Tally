@@ -132,8 +132,8 @@
         Lowering takes effect
         immediately; raising requires the friend's agreement (sits pending until
         they echo it). "Credit limit" is the legacy term still used on the
-        wire (<code>credit_limit_suggestion</code>, <code>credit_limit_eur</code>
-        in version 1 records); stored per currency as <code>trust_limits</code>.
+        wire (<code>credit_limit_suggestion</code>, and <code>credit_limit_eur</code>
+        in old version 1 records); stored per currency as <code>trust_limits</code>.
         "Trust limit" is the UI and everyday term.</dd>
 
       <dt id="available-trust" data-files="js/ui/view-model.js js/routed/reservations.js"><a class="term-self" href="#available-trust">Available trust</a></dt>
@@ -299,11 +299,17 @@
         <a href="tip-9-offline-intermediaries.html">TIP-9</a>.</dd>
 
       <dt id="currency"><a class="term-self" href="#currency">Currency</a></dt>
-      <dd>Proposed: the unit an IOU is measured in — a standard one such as
-        EUR, or one a user defines, whose definition says what one unit means
-        and never changes. Every IOU counts at face value, with a
-        <a href="#tally">tally</a> per friend and currency. See
+      <dd>The unit an IOU is measured in — a standard one such as EUR, an
+        hour or bitcoin, or (proposed) one a user defines, whose definition
+        says what one unit means and never changes. Every IOU counts at face
+        value, with a <a href="#tally">tally</a> per friend and currency. See
         <a href="tip-11-currencies.html">TIP-11</a>.</dd>
+
+      <dt id="active-currency"><a class="term-self" href="#active-currency">Active currency, Currency chooser</a></dt>
+      <dd>The <em>active currency</em> is the one the pages show and new
+        amounts start in: the one picked last in any <em>currency
+        chooser</em>, the button with a currency and its menu. Kept per
+        device. See <a href="tip-11-currencies.html#in-the-ui">TIP-11 §In the UI</a>.</dd>
 
       <dt id="trade"><a class="term-self" href="#trade">Trade, Exchange rule</a></dt>
       <dd>Proposed: a <em>trade</em> exchanges what two friends owe each other

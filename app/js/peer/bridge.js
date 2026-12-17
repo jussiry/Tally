@@ -5,7 +5,8 @@ The interface between the persisted app state and the realtime transport.
 connect to and what to deliver (`getRealtimeSnapshot`), a way to merge ledger
 batches received during sync (`addLedgerEntries`), receipts of its own
 deliveries (`markPeerMessageReceived`, `updateLastSyncedAt`), and a handler
-for verified inbound peer messages (`applyInboundPeerMessage`).
+for verified inbound peer messages (`applyInboundPeerMessage`), and the
+currencies friends share (`storeSharedCurrencies`).
 
 Keeping this surface in its own file makes the transport dependency on app
 state explicit — command modules don't reach for these functions, and
@@ -22,6 +23,7 @@ import {
   isPeerEligibleFriendshipStatus,
 } from "../utils/friendships.js";
 import { asTrimmedString, hasUser } from "../state-utils.js";
+import { applySharedCurrencies, getMySharedCurrencies } from "../currency-sharing.js";
 import { buildView } from "../ui/view-model.js";
 import {
   loadData,
@@ -127,7 +129,21 @@ export const getRealtimeSnapshot = async () => {
     // STUN servers for WebRTC ICE gathering. normalizeAppState seeds the
     // default when absent, so this is already a clean list.
     stunServers: Array.isArray(state.stun_servers) ? state.stun_servers : [],
+    // The currencies this user shares with friends (TIP-11 §Sharing).
+    sharedCurrencies: getMySharedCurrencies(state.ledger, state.user.id, friends),
   };
+};
+
+/**
+ * Store the currencies a friend shared (`currencies_shared`); persisted only
+ * when the list changed, so a repeat announcement redraws nothing.
+ */
+export const storeSharedCurrencies = async (friendId, payload) => {
+  const state = await loadState();
+  if (!hasUser(state)) return false;
+  if (!applySharedCurrencies(state, asTrimmedString(friendId), payload)) return false;
+  await persistAndBuildView(state);
+  return true;
 };
 
 /**

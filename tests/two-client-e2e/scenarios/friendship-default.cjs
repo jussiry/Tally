@@ -140,7 +140,7 @@ module.exports = {
     }, [aliceId, bobId]);
     const tampered = aliceHistory.map((entry) =>
       entry.type === "transaction_created"
-        ? { ...entry, payload: { ...entry.payload, amount_eur: 2 } }
+        ? { ...entry, payload: { ...entry.payload, amount: 999 } }
         : entry
     );
     assert.ok(tampered.some((e) => e.type === "transaction_created"), "History has the record");

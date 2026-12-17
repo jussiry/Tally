@@ -183,13 +183,15 @@ export const bindFriendDetail = (root, data, friendId) => {
 
   const friendName = friend?.person_name || "Friend";
   const friendFirstName = friendName.split(/\s+/)[0] || friendName;
+  // The page shows the active currency's figures (TIP-11; view-model.js).
+  const currency = data.totals.currency;
   const tally = friend?.tally ?? 0;
   const isOnline = getConnectedPeerIds().includes(friendId);
   const isRelay = !isOnline && getServerPresentPeerIds().includes(friendId);
   const isDeactivated = isDeactivatedFriendshipStatus(friendshipStatus);
   // Accepted and deactivated friendships both have records to show.
   const hasRecords = isAcceptedFriendshipStatus(friendshipStatus) || isDeactivated;
-  const tallyText = formatAmount(tally);
+  const tallyText = formatAmount(tally, currency);
   const friendDangerActionLabel = isDeactivated
     ? "Delete history"
     : tally > 0 ? "Absolve tally" : tally < 0 ? "Default on tally" : "Deactivate friend connection";
@@ -319,7 +321,7 @@ export const bindFriendDetail = (root, data, friendId) => {
       friendshipStatus === FriendshipStatus.PENDING_OUTGOING ? "Suggested trust limit" : "Trust limit";
   }
   if (trustAmountEl) {
-    trustAmountEl.textContent = formatAmount(friend?.trust_limit ?? 0);
+    setAmount(trustAmountEl, friend?.trust_limit ?? 0, currency);
   }
   if (
     trustButton &&
@@ -345,7 +347,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   }
   if (tallyAmountEl) {
     if (hasRecords) {
-      tallyAmountEl.textContent = formatAmount(tally, HOME_CURRENCY, "signed");
+      setAmount(tallyAmountEl, tally, currency, "signed");
       tallyAmountEl.classList.toggle("pos", tally >= 0);
       tallyAmountEl.classList.toggle("neg", tally < 0);
     } else {
@@ -357,7 +359,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   if (tallyHeldEl) {
     const held = Math.max(friend?.held_out || 0, friend?.held_in || 0);
     tallyHeldEl.hidden = !(held > 0);
-    tallyHeldEl.textContent = held > 0 ? `${formatAmount(held, HOME_CURRENCY)} held for a payment in progress` : "";
+    tallyHeldEl.textContent = held > 0 ? `${formatAmount(held, currency)} held for a payment in progress` : "";
   }
 
   const acceptButton = root.querySelector('[data-action="accept-friend"]');
@@ -388,11 +390,11 @@ export const bindFriendDetail = (root, data, friendId) => {
   if (suggestionEl && hasPendingSuggestion) {
     suggestionEl.hidden = false;
     if (isIncoming === PENDING_CREDIT_LIMIT_LOWERED) {
-      const amountText = `${friendFirstName} lowered trust limit to ${formatAmount(pendingLimit)}`;
+      const amountText = `${friendFirstName} lowered trust limit to ${formatAmount(pendingLimit, currency)}`;
       if (suggestionLabelEl) suggestionLabelEl.textContent = amountText;
       if (suggestionOkActionsEl) suggestionOkActionsEl.hidden = false;
     } else {
-      const amountText = `Suggested trust limit* of ${formatAmount(pendingLimit)}`;
+      const amountText = `Suggested trust limit* of ${formatAmount(pendingLimit, currency)}`;
       if (suggestionLabelEl) suggestionLabelEl.textContent = amountText;
       if (isIncoming === true && suggestionActionsEl) suggestionActionsEl.hidden = false;
       if (isIncoming === false && suggestionCancelActionsEl) suggestionCancelActionsEl.hidden = false;
@@ -404,7 +406,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     agreeTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
 
-      await respondToTrustLimitSuggestion(friendId, true);
+      await respondToTrustLimitSuggestion(friendId, true, currency);
     });
   }
   const disagreeTrustButton = root.querySelector('[data-action="disagree-trust"]');
@@ -412,7 +414,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     disagreeTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
 
-      await respondToTrustLimitSuggestion(friendId, false);
+      await respondToTrustLimitSuggestion(friendId, false, currency);
     });
   }
   const cancelTrustButton = root.querySelector('[data-action="cancel-trust"]');
@@ -420,7 +422,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     cancelTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
 
-      await cancelTrustLimitSuggestion(friendId);
+      await cancelTrustLimitSuggestion(friendId, currency);
     });
   }
 
@@ -428,7 +430,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   if (dismissTrustButton && friendId) {
     dismissTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
-      await dismissTrustLimitNotification(friendId);
+      await dismissTrustLimitNotification(friendId, currency);
     });
   }
 

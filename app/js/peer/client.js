@@ -61,8 +61,10 @@ import {
   reconcileFriendshipsFromLedger,
   runLedgerMigrationIfNeeded,
   flushDueLinkPayments,
+  storeSharedCurrencies,
   updateLastSyncedAt,
 } from "./bridge.js";
+import { sharedCurrenciesKey } from "../currency-sharing.js";
 import { subscribeToDataChanges } from "../app-state.js";
 import {
   createPeerReceiptMessage,
@@ -261,6 +263,7 @@ const createRealtimeClient = () => {
       syncedSelfDevices.add(peerKey);
     } else {
       syncedFriends.add(peerKey);
+      sharedCurrenciesSent.delete(peerKey);
     }
     logRealtimeEvent(
       `Sending sync_hello (${scope}, ${entries.length} known entries)`
@@ -270,6 +273,25 @@ const createRealtimeClient = () => {
       { scope },
       MessageType.SYNC_HELLO,
       { known_ids: entries.map((entry) => entry.id) },
+      peerUserId,
+    );
+    if (scope !== SCOPE_SELF) await shareCurrencies(peerKey, peerUserId);
+  };
+
+  // What each friend device was last told this user shares (TIP-11), by
+  // peer key, so a change goes out once to each.
+  const sharedCurrenciesSent = new Map();
+
+  const shareCurrencies = async (peerKey, peerUserId) => {
+    const shared = currentSnapshot?.sharedCurrencies || {};
+    const key = sharedCurrenciesKey(shared);
+    if (sharedCurrenciesSent.get(peerKey) === key) return;
+    sharedCurrenciesSent.set(peerKey, key);
+    await sendSyncMessage(
+      peerKey,
+      { scope: SCOPE_FRIEND },
+      MessageType.CURRENCIES_SHARED,
+      { currencies: shared },
       peerUserId,
     );
   };
@@ -497,6 +519,7 @@ const createRealtimeClient = () => {
     onPeerClosed: createPeerClosedHandler((peerKey) => {
       pendingFriendSync.delete(peerKey);
       syncedFriends.delete(peerKey);
+      sharedCurrenciesSent.delete(peerKey);
     }),
   });
 
@@ -880,6 +903,10 @@ const createRealtimeClient = () => {
     void syncPushReminders();
     await flushOutbox();
     await broadcastNewLedgerEntriesToSelfDevices();
+    // A change in what this user shares goes to every synced friend device.
+    for (const peerKey of Array.from(syncedFriends)) {
+      await shareCurrencies(peerKey, peerKey.split("|")[0] || "");
+    }
   };
 
   const pendingPings = new Map();
@@ -972,6 +999,11 @@ const createRealtimeClient = () => {
           scope,
           peerUserId: peerUserId || innerMessage.from_user_id,
         });
+        return;
+      case MessageType.CURRENCIES_SHARED:
+        if (scope === SCOPE_FRIEND) {
+          await storeSharedCurrencies(peerUserId || innerMessage.from_user_id, innerMessage.payload);
+        }
         return;
     }
 

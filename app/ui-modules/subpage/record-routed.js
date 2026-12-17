@@ -129,9 +129,19 @@ export const getRoutedPageState = (friendId) =>
  *   messageEl: HTMLTextAreaElement | null,
  *   getPayee: () => ({ id: string, name: string } | null),
  *   friendName: (id: string) => string,
- * }} options
+ *   currency?: string,
+ * }} options `currency`: the page's, which the payment is in.
  */
-export const bindRoutedPayment = ({ submitEl, submitLabelEl, statusEl, amountEl, messageEl, getPayee, friendName }) => {
+export const bindRoutedPayment = ({
+  submitEl,
+  submitLabelEl,
+  statusEl,
+  amountEl,
+  messageEl,
+  getPayee,
+  friendName,
+  currency = HOME_CURRENCY,
+}) => {
   const ownView = { submitLabelEl, statusEl };
   view = ownView;
 
@@ -166,14 +176,14 @@ export const bindRoutedPayment = ({ submitEl, submitLabelEl, statusEl, amountEl,
     }
     const amount = parseFloat(current.amount);
     if (!Number.isFinite(amount) || amount <= 0) return;
-    const amountText = formatAmount(toMinor(amount, HOME_CURRENCY), HOME_CURRENCY);
+    const amountText = formatAmount(toMinor(amount, currency), currency);
     const name = firstName(payee.name);
     const session = current;
 
     // A new attempt starts a fresh list.
     update({ busy: true, paymentId: "", firstHop: "", lines: [] });
     say("search", `Searching for a route to ${name}…`);
-    const route = await findRoutedPaymentRoute({ payeeId: payee.id, payeeName: payee.name, amount });
+    const route = await findRoutedPaymentRoute({ payeeId: payee.id, payeeName: payee.name, amount, currency });
     if (current !== session) return;
     if (!route) {
       say(
@@ -196,6 +206,7 @@ export const bindRoutedPayment = ({ submitEl, submitLabelEl, statusEl, amountEl,
       payeeId: payee.id,
       payeeName: payee.name,
       amount,
+      currency,
       note: session.note,
       route,
     });

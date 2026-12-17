@@ -12,7 +12,7 @@ sendDueRecurringPayments.
 @category command
 */
 
-import { HOME_CURRENCY, moneyPayload, toMinor } from "../money.js";
+import { HOME_CURRENCY, isKnownCurrency, moneyPayload, toMinor } from "../money.js";
 import { MessageType } from "../peer/messages.js";
 import { isAcceptedFriendshipStatus } from "../utils/friendships.js";
 import { asTrimmedString, createId, hasUser } from "../state-utils.js";
@@ -57,12 +57,13 @@ export const queueRecurringPaymentCreated = async (
 };
 
 /**
- * @param {{ friendId: string, amount: number, message?: string, schedule?: object | null }} options
+ * @param {{ friendId: string, amount: number, message?: string, schedule?: object | null, currency?: string }} options
  */
-export const createRecurringPayment = async ({ friendId, amount, message, schedule }) => {
+export const createRecurringPayment = async ({ friendId, amount, message, schedule, currency = HOME_CURRENCY }) => {
   const normalizedFriendId = asTrimmedString(friendId);
-  // A decimal amount as typed, in the home currency.
-  const normalizedAmount = toMinor(amount, HOME_CURRENCY);
+  if (!isKnownCurrency(currency)) return loadData();
+  // A decimal amount as typed, in `currency`.
+  const normalizedAmount = toMinor(amount, currency);
   const normalizedSchedule = normalizeSchedule(schedule);
   if (!normalizedFriendId || !(normalizedAmount > 0) || !normalizedSchedule) return loadData();
 
@@ -74,6 +75,7 @@ export const createRecurringPayment = async ({ friendId, amount, message, schedu
   await queueRecurringPaymentCreated(state, {
     toUserId: normalizedFriendId,
     amount: normalizedAmount,
+    currency,
     note: asTrimmedString(message),
     schedule: normalizedSchedule,
   });

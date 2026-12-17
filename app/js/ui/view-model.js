@@ -14,6 +14,8 @@ import {
 import { getMainRelayUrl } from "../utils/relay-url.js";
 import { getRelayStatus } from "../signaling/relay-status-registry.js";
 import { HOME_CURRENCY } from "../money.js";
+import { orderCurrencies } from "../utils/currency-order.js";
+import { countSharedCurrencies } from "../currency-sharing.js";
 import { getPendingTrustLimit, getTrustLimit } from "../utils/trust-limits.js";
 import {
   getFriendBalances,
@@ -33,6 +35,9 @@ export const buildView = (state) => {
   const openReactivations = getOpenReactivationRequests(state.ledger, user.id);
   const recurringPayments = getActiveRecurringPayments(state.ledger, user.id);
   const balances = getFriendBalances(state.ledger, user.id);
+  // The currency the UI shows (TIP-11): the one chosen last in a chooser.
+  const currency = state.active_currency || HOME_CURRENCY;
+  const friendCurrencies = state.friend_currencies || {};
 
   const friendsWithInbound = friends.map((friend) => {
     const contact = state.contacts?.[friend.person_id];
@@ -46,14 +51,17 @@ export const buildView = (state) => {
       // units, + = the friend owes this user. The records behind them, newest first.
       tallies,
       transactions: balance?.transactions ?? [],
-      // The home currency's figures, which is all the Part 1 UI shows.
-      tally: tallies[HOME_CURRENCY] ?? 0,
-      trust_limit: getTrustLimit(friend, HOME_CURRENCY),
-      // Held for routed payments still in progress (TIP-7), home currency:
+      // The active currency's figures, which is what the pages show.
+      tally: tallies[currency] ?? 0,
+      trust_limit: getTrustLimit(friend, currency),
+      // Held for routed payments still in progress (TIP-7), active currency:
       // `held_out` toward this friend, `held_in` from them.
-      held_out: getHeld(state, friend.person_id, Direction.OUT, HOME_CURRENCY),
-      held_in: getHeld(state, friend.person_id, Direction.IN, HOME_CURRENCY),
-      pending_trust_limit: getPendingTrustLimit(friend, HOME_CURRENCY),
+      held_out: getHeld(state, friend.person_id, Direction.OUT, currency),
+      held_in: getHeld(state, friend.person_id, Direction.IN, currency),
+      pending_trust_limit: getPendingTrustLimit(friend, currency),
+      // What the friend shares (TIP-11 §Sharing): currency → how many of
+      // their friends they hold a balance in it with.
+      shared_currencies: friendCurrencies[friend.person_id] ?? {},
       // Only an accepted friend can be asked to pay or answer a request.
       pending_payment_requests: isAcceptedFriendshipStatus(friend.friendship_status)
         ? openPaymentRequests.get(friend.person_id) ?? []
@@ -79,8 +87,24 @@ export const buildView = (state) => {
     isAcceptedFriendshipStatus(friend.friendship_status)
   );
 
-  // Totals in the home currency only: amounts in different currencies are
-  // never added together.
+  // Per currency over accepted friends (never added across currencies):
+  // `total` the net tally, `gross` the sum of each friend's tally's size,
+  // `friends` how many friends have a tally in it. Whole smallest units.
+  /** @type {Record<string, { total: number, gross: number, friends: number }>} */
+  const currencyTallies = {};
+  acceptedFriends.forEach((friend) => {
+    Object.entries(friend.tallies).forEach(([code, amount]) => {
+      if (!amount) return;
+      const entry = (currencyTallies[code] ??= { total: 0, gross: 0, friends: 0 });
+      entry.total += amount;
+      entry.gross += Math.abs(amount);
+      entry.friends += 1;
+    });
+  });
+  const acceptedIds = new Set(acceptedFriends.map((friend) => friend.person_id));
+  const sharedCounts = countSharedCurrencies(friendCurrencies, acceptedIds);
+
+  // Totals in the active currency only.
   const trustAgreements = acceptedFriends.reduce((sum, friend) => {
     return sum + friend.trust_limit;
   }, 0);
@@ -118,8 +142,16 @@ export const buildView = (state) => {
   return {
     you: createPublicPersonModel(user),
     friends: friendsWithInbound,
+    // The currency choosers' data (TIP-11; ui-modules/components/currency-chooser.js).
+    currencies: {
+      active: currency,
+      // The main order: tallies, then what friends share, then the presets.
+      order: orderCurrencies({ tallies: currencyTallies, shared: sharedCounts }),
+      tallies: currencyTallies,
+      shared: sharedCounts,
+    },
     totals: {
-      currency: HOME_CURRENCY,
+      currency,
       totalTally,
       friendsOweTotal,
       youOweTotal,
