@@ -17,7 +17,7 @@ import {
 } from "./app-state.js";
 import { createFriend } from "./commands/friendship.js";
 import { isAcceptedFriendshipStatus } from "./utils/friendships.js";
-import { claimFromLink } from "./commands/offline-claim.js";
+import { claimFromLink, verifyClaimCurrency } from "./commands/offline-claim.js";
 import { parseClaimHash } from "./utils/claim-link.js";
 import { payUriFromHash } from "./utils/qr-uri.js";
 import { createTransaction } from "./commands/transaction.js";
@@ -25,8 +25,10 @@ import { requestPayment } from "./commands/payment-request.js";
 import { createRecurringPayment } from "./commands/recurring-payment.js";
 import { describeSchedule } from "./recurring.js";
 import { updateTrustLimit } from "./commands/trust-limit.js";
-import { bindTally, initTallyToggles } from "../ui-modules/tally-page/index.js";
+import { bindTally, initTallyToggles, tallyCurrencyDetail } from "../ui-modules/tally-page/index.js";
 import { bindFriends } from "../ui-modules/friends-page/index.js";
+import { mountCurrencyChooser, usageText } from "../ui-modules/components/currency-chooser.js";
+import { setActiveCurrency } from "./commands/currency.js";
 import { bindLogs } from "../ui-modules/logs-page/index.js";
 import { bindSettings } from "../ui-modules/settings-page/index.js";
 import { bindWelcome } from "../ui-modules/welcome-page/index.js";
@@ -96,6 +98,32 @@ const pageBinders = {
   friends: bindFriends,
   logs: bindLogs,
   settings: bindSettings,
+};
+
+// The currency chooser in the header's top right corner (TIP-11): on the
+// Tally page with your tally per currency, on the Friends page with only the
+// friend count every row has; empty on every other page.
+const headerCurrencyDetails = {
+  tally: tallyCurrencyDetail,
+  friends: () => null,
+};
+const mountHeaderCurrency = (route, data) => {
+  const slot = document.querySelector('[data-slot="header-currency"]');
+  if (!(slot instanceof HTMLElement)) return;
+  const describe = route.type === Route.PAGE && data ? headerCurrencyDetails[route.page] : null;
+  if (!describe) {
+    slot.replaceChildren();
+    return;
+  }
+  mountCurrencyChooser(slot, {
+    key: "main",
+    active: data.currencies.active,
+    order: data.currencies.order,
+    detail: describe(data),
+    usage: (code) => usageText(data, code),
+    currencies: data.currencies,
+    onChoose: (code) => void setActiveCurrency(code),
+  });
 };
 
 let lastMainPage = "tally";
@@ -395,7 +423,7 @@ const loadPage = async (route) => {
             const friend = data?.friends?.find((c) => c.person_id === payload.friendId);
             const friendName = friend?.person_name || payload.friendId;
             const confirmed = await showConfirmModal({
-              title: `Pay €${payload.amount} to ${friendName} ${describeSchedule(payload.schedule)}`,
+              title: `Pay ${formatAmount(toMinor(payload.amount, payload.currency), payload.currency)} to ${friendName} ${describeSchedule(payload.schedule)}`,
               body: "Your app sends each payment when it falls due. If the app is closed then, it sends the payment the next time you open it.",
               confirmLabel: "Set up",
               variant: ConfirmVariant.SUCCESS,
@@ -410,7 +438,7 @@ const loadPage = async (route) => {
             const friend = data?.friends?.find((c) => c.person_id === payload.friendId);
             const friendName = friend?.person_name || payload.friendId;
             const confirmed = await showConfirmModal({
-              title: `Send €${payload.amount} to ${friendName}`,
+              title: `Send ${formatAmount(toMinor(payload.amount, payload.currency), payload.currency)} to ${friendName}`,
               body: "Tally is in early development. For now, it is recommended to use it only for small transactions. Are you sure you want to continue?",
               confirmLabel: "Send",
               variant: ConfirmVariant.SUCCESS,
@@ -476,7 +504,7 @@ const loadPage = async (route) => {
           if (!Number.isFinite(limit) || limit < 0) {
             return;
           }
-          await updateTrustLimit(route.friendId, limit);
+          await updateTrustLimit(route.friendId, limit, data.currencies.active);
           navigateTo(`friend/${route.friendId}`);
         });
       }
@@ -498,6 +526,7 @@ const loadPage = async (route) => {
     if (!isWelcome) {
       initTallyToggles(pageView);
     }
+    mountHeaderCurrency(route, data);
     await swapPage(contentRoot, pageView, { direction, resetScroll: !isSameRoute });
     if (sequence !== navigationSequence) return;
 
@@ -589,8 +618,8 @@ const confirmPendingRequest = async () => {
     (friend) => friend.person_id === claim.key && isAcceptedFriendshipStatus(friend.friendship_status)
   );
   const accepted = await showConfirmModal({
-    title: `${sender} asks you to record ${formatAmount(toMinor(claim.amount, "EUR"), "EUR")} to them`,
-    body: `${claim.note ? `“${claim.note}”\n\n` : ""}If you accept, you sign a record that you owe ${sender} ${formatAmount(toMinor(claim.amount, "EUR"), "EUR")}${isFriend ? "" : ", and you become friends"}.`,
+    title: `${sender} asks you to record ${formatAmount(toMinor(claim.amount, claim.currency), claim.currency)} to them`,
+    body: `${claim.note ? `“${claim.note}”\n\n` : ""}If you accept, you sign a record that you owe ${sender} ${formatAmount(toMinor(claim.amount, claim.currency), claim.currency)}${claim.definition ? ` (${claim.definition.meaning})` : ""}${isFriend ? "" : ", and you become friends"}.`,
     confirmLabel: "Accept",
     variant: ConfirmVariant.SUCCESS,
   });
@@ -606,6 +635,12 @@ const confirmPendingRequest = async () => {
 const takeClaimFromUrl = async () => {
   const claim = parseClaimHash(window.location.hash);
   if (!claim) return false;
+  // A defined currency's definition must match it before anything is shown.
+  if (!(await verifyClaimCurrency(claim))) {
+    history.replaceState(null, "", `${window.location.pathname}#tally`);
+    showNotification({ text: "This link's currency couldn't be read, so it was ignored." });
+    return false;
+  }
   setPendingClaim(claim);
   if (await hasUserData()) {
     history.replaceState(null, "", `${window.location.pathname}#tally`);

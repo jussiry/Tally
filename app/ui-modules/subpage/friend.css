@@ -12,18 +12,104 @@
   padding: 20px 30px;
 }
 
+/* A grid item of the subpage: without this it grows to the boxes' natural
+   width instead of letting them shrink to half the screen each. */
+.friend-content {
+  min-width: 0;
+}
+
+/* One box per currency, two to a row (friend.js renderCurrencyBoxes). */
 .friend-stats {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   margin: 10px 0;
+}
 
+.friend-currency {
+  --surface-radius: 18px;
+  border: 1px solid rgba(17, 17, 17, 0.06);
+}
+
+/* The trust limit: a small pill button with the trust agreement icon. */
+.friend-currency-trust {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 32px;
+  padding: 4px 12px 4px 9px;
+  border: 1px solid rgba(17, 17, 17, 0.1);
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.04);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.friend-currency-trust:hover {
+  background: var(--accent-faint);
+  border-color: var(--accent);
+}
+
+.friend-currency-trust:focus-visible {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 2px;
+}
+
+.friend-currency-trust:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.friend-currency-trust span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.friend-currency-trust-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--muted);
+}
+
+/* The records card's title, with the currency filter in its corner. */
+.friend-records-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+/* A fixed cap: a select is as wide as its longest option, and a defined
+   currency's name can be long. */
+.friend-records-filter {
+  flex: none;
+  width: auto;
+  max-width: 150px;
+  min-height: 30px;
+  padding: 3px 26px 3px 10px;
+  border: 1px solid rgba(17, 17, 17, 0.1);
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.04)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 9l6 6 6-6' fill='none' stroke='%23777' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E")
+    no-repeat right 8px center / 14px;
+  appearance: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
 }
 
 .friend-stat {
-  --surface-radius: 18px;
-  border: 1px solid rgba(17, 17, 17, 0.06);
-  padding: 12px 12px 10px;
+  padding: 13px 12px 11px;
   display: grid;
   gap: 8px;
   justify-items: center;
@@ -89,21 +175,6 @@
   color: var(--danger);
 }
 
-.friend-stat--trust {
-  cursor: pointer;
-  border: 1px solid rgba(17, 17, 17, 0.06);
-  appearance: none;
-  font: inherit;
-}
-
-.friend-stat-edit-icon {
-  width: 20px;
-  height: 20px;
-  color: var(--muted);
-  align-self: center;
-  margin-top: -4px;
-}
-
 .friend-send {
   --surface-radius: 14px;
   border: none;
@@ -167,14 +238,7 @@
   overflow: visible;
 }
 
-.friend-stat--disabled {
-  cursor: default;
-  opacity: 0.72;
-}
 
-.friend-stat--disabled .friend-stat-edit-icon {
-  display: none;
-}
 
 .friend-card .tx-list {
   margin-top: 8px;

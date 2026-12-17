@@ -158,6 +158,8 @@
 <h3>12.3 Message types</h3>
 <p>Sync messages travel as regular encrypted inner messages (wrapped in envelopes, Schnorr-signed). Two new types are defined:</p>
 <div class="table-scroll"><table><thead><tr><th>Type</th><th>Direction</th><th>Purpose</th></tr></thead><tbody><tr><td><code>sync_hello</code></td><td>initiator → peer</td><td>Advertise the set of entry ids the initiator already knows.</td></tr><tr><td><code>sync_data</code></td><td>peer → initiator</td><td>Send the entries the initiator is missing.</td></tr></tbody></table></div>
+<p>Right after its <code>sync_hello</code>, and again whenever the list changes, a client sends each friend device <code>currencies_shared</code> <code>{ currencies: { [code]: count } }</code>: the currencies it holds a balance in and with how many friends (<a href="tip-11-currencies.html#sharing">TIP-11 §Sharing</a>). It is ephemeral like the sync messages.</p>
+<p>After those, it sends <code>currency_definitions</code> <code>{ definitions: [{ symbol, decimals, meaning }] }</code> with the definitions of defined currencies the peer may lack: to a friend's device those in records between them and in what it shares, to its own devices all it holds. Each goes once per connection; the receiver computes each id from the text, so nothing else needs checking. Ephemeral too (<a href="tip-11-currencies.html">TIP-11 §How definitions travel</a>).</p>
 <p>Sync messages are <strong>not</strong> application messages in the domain sense — they carry no business event — and do not appear in <code>processed_peer_message_ids</code>. They also do not generate receipts.</p>
 <h3>12.4 Flow</h3>
 <pre><code>A (recovering)                             B (has history)

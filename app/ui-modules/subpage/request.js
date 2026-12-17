@@ -13,6 +13,10 @@ This module binds the request subpage. It provides two tabs:
    above zero and the note isn't empty. Below it, a short explanation of
    routed payments takes the place of the "Not on Tally yet?" link.
 
+Both tabs are in the active currency (TIP-11), switched by the chooser in
+the page header or from the currency next to either amount; on "Send
+request" the chosen friend's currencies come first.
+
 What was typed (both tabs' amount and note, the friend, the open tab and
 how to share) is
 kept in memory for as long as the app runs: leaving the page, a redraw, or
@@ -27,6 +31,9 @@ import { encodePayLink, encodePayUri } from "../../js/utils/qr-uri.js";
 import { bindFriendSelect, bindOwesPreview } from "../components/owes-sentence.js";
 import { randomNotePlaceholder } from "../../js/utils/note-placeholders.js";
 import { mountRecurrenceField } from "../components/recurrence-field.js";
+import { mountPageCurrencyChooser } from "../components/currency-chooser.js";
+import { setActiveCurrency } from "../../js/commands/currency.js";
+import { formatAmount, toMinor } from "../../js/money.js";
 
 const getFirstName = (fullName) => fullName.split(/\s+/)[0] || fullName;
 
@@ -77,7 +84,8 @@ const bindTabs = (root) => {
   if (Array.from(tabs).some((tab) => tab.dataset.tab === remembered.tab)) show(remembered.tab);
 };
 
-const bindRequestFriend = (root, data, friendId) => {
+const bindRequestFriend = (root, data, friendId, pageCurrency) => {
+  const { currency } = pageCurrency;
   const selectEl = root.querySelector('[data-bind="request-to"]');
   const amountEl = root.querySelector('[data-bind="request-amount"]');
   const messageEl = root.querySelector('[data-bind="request-message"]');
@@ -91,7 +99,7 @@ const bindRequestFriend = (root, data, friendId) => {
   if (userNameEl) userNameEl.textContent = data?.you?.name || "You";
   if (messageEl) messageEl.placeholder = randomNotePlaceholder();
 
-  bindOwesPreview({ amountEl, debtorAmountEl, creditorAmountEl });
+  bindOwesPreview({ amountEl, debtorAmountEl, creditorAmountEl, currency });
 
   if (messageEl) {
     const autoGrow = () => {
@@ -156,6 +164,7 @@ const bindRequestFriend = (root, data, friendId) => {
     submitEl,
     onChange: (friend) => {
       remembered.friendId = friend?.person_id || "";
+      pageCurrency.setFriend(friend);
       updateSubmitLabel(friend?.person_name || friend?.person_id);
     },
   });
@@ -165,7 +174,7 @@ const bindRequestFriend = (root, data, friendId) => {
     getPayload: () => {
       const amount = amountEl ? parseFloat(amountEl.value) : NaN;
       const message = messageEl ? messageEl.value : "";
-      return { friendId: selectEl?.value || "", amount, message, schedule: recurrence.getSchedule() };
+      return { friendId: selectEl?.value || "", amount, message, currency, schedule: recurrence.getSchedule() };
     },
   };
 };
@@ -180,7 +189,7 @@ const copyText = async (text, inputEl) => {
   }
 };
 
-const bindQrCode = (root, data) => {
+const bindQrCode = (root, data, currency) => {
   const amountEl = root.querySelector('[data-bind="qr-amount"]');
   const messageEl = root.querySelector('[data-bind="qr-message"]');
   const qrEl = root.querySelector('[data-bind="request-qr"]');
@@ -233,7 +242,7 @@ const bindQrCode = (root, data) => {
       qrEl.replaceChildren(hint);
       return;
     }
-    const uri = encodePayUri(userPublicKey, request.amount, request.note, { name: userName });
+    const uri = encodePayUri(userPublicKey, request.amount, request.note, { name: userName, currency });
     const canvas = document.createElement("canvas");
     QRCode.toCanvas(canvas, uri, {
       width: 200,
@@ -246,7 +255,7 @@ const bindQrCode = (root, data) => {
   const currentLink = () => {
     const request = currentRequest();
     return request
-      ? encodePayLink(window.location.origin, userPublicKey, request.amount, request.note, { name: userName })
+      ? encodePayLink(window.location.origin, userPublicKey, request.amount, request.note, { name: userName, currency })
       : "";
   };
   const renderLink = () => {
@@ -299,7 +308,8 @@ const bindQrCode = (root, data) => {
     const request = currentRequest();
     if (!link || !request) return;
     try {
-      await navigator.share({ text: `Pay me €${request.amount} for ${request.note} on Tally`, url: link });
+      const amountText = formatAmount(toMinor(request.amount, currency), currency);
+      await navigator.share({ text: `Pay me ${amountText} for ${request.note} on Tally`, url: link });
     } catch {
       // Cancelled by the user.
     }
@@ -319,9 +329,17 @@ export const bindRequest = (root, data, friendId) => {
   const titleEl = root.querySelector('[data-bind="page-title"]');
   if (titleEl) titleEl.textContent = "Request";
 
+  const headerRightEl = root.querySelector('[data-slot="subpage-header-right"]');
+  if (headerRightEl) headerRightEl.replaceChildren();
+  // The currency is chosen from the amount rows (one per tab).
+  const pageCurrency = mountPageCurrencyChooser(root, data, {
+    key: "request",
+    onChoose: (code) => void setActiveCurrency(code),
+  });
+
   bindTabs(root);
-  const requestResult = bindRequestFriend(root, data, friendId);
-  bindQrCode(root, data);
+  const requestResult = bindRequestFriend(root, data, friendId, pageCurrency);
+  bindQrCode(root, data, pageCurrency.currency);
 
   return requestResult;
 };

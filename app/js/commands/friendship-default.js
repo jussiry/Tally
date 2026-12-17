@@ -23,7 +23,7 @@ self-synced device ends up the same.
 @category command
 */
 
-import { HOME_CURRENCY, fromMinor, limitPayload } from "../money.js";
+import { HOME_CURRENCY, limitPayload } from "../money.js";
 import { getTrustLimit } from "../utils/trust-limits.js";
 import { MessageType } from "../peer/messages.js";
 import {
@@ -55,16 +55,13 @@ const loadFriend = async (friendId, isAllowed) => {
   return { state, friend, friendId: normalizedFriendId };
 };
 
-// The tallies at default time. Euros alone fit version 1 (`tally_eur`); a
-// tally in another currency, which only a friend writing version 2 can have
-// started, makes it a version 2 list.
-const talliesPayload = (tallies) => {
-  const entries = Object.entries(tallies).filter(([, amount]) => amount !== 0);
-  if (entries.every(([currency]) => currency === "EUR")) {
-    return { tally_eur: fromMinor(tallies.EUR ?? 0, "EUR") };
-  }
-  return { v: 2, tallies: entries.map(([currency, amount]) => ({ amount, currency })) };
-};
+// The tallies at default time, as a version 2 list of the non-zero ones.
+const talliesPayload = (tallies) => ({
+  v: 2,
+  tallies: Object.entries(tallies)
+    .filter(([, amount]) => amount !== 0)
+    .map(([currency, amount]) => ({ amount, currency })),
+});
 
 export const defaultOnFriendship = async (friendId, note = "") => {
   const found = await loadFriend(friendId, isAcceptedFriendshipStatus);
@@ -119,7 +116,7 @@ export const suggestReactivation = async (friendId) => {
     payload: {
       request_id: createId("react"),
       requester_name: state.user.name,
-      ...limitPayload(getTrustLimit(friend, HOME_CURRENCY), HOME_CURRENCY, "trust_credit_limit_eur", "trust_limit"),
+      ...limitPayload(getTrustLimit(friend, HOME_CURRENCY), HOME_CURRENCY, "trust_limit"),
       history,
     },
   });

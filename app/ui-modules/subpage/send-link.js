@@ -10,7 +10,7 @@ module is only DOM.
 import { loadState } from "../../js/app-state.js";
 import { createOfflineClaim, getClaimLink, revokeOfflineClaim } from "../../js/commands/offline-claim.js";
 import { ClaimDirection } from "../../js/ledger.js";
-import { formatAmount } from "../../js/money.js";
+import { HOME_CURRENCY, formatAmount, getCurrency } from "../../js/money.js";
 import { setAmount } from "../../js/ui/amount.js";
 import { showConfirmModal, ConfirmVariant } from "../components/confirm-modal.js";
 
@@ -23,13 +23,13 @@ const COPY = {
   },
   [ClaimDirection.SEND]: {
     hint: "Record a favour to someone who isn't on Tally yet. They get a link; when they open it, the record is sent to them and you become friends.",
-    amountLabel: "You owe them (€)",
+    amountLabel: "You owe them",
     submit: "Sign and create link",
     shareText: (amount) => `I recorded ${amount} to you on Tally. Open the link to claim it:`,
   },
   [ClaimDirection.REQUEST]: {
     hint: "Ask someone who isn't on Tally yet to record a favour they owe you. They get a link; if they accept, they sign the record and you become friends.",
-    amountLabel: "They owe you (€)",
+    amountLabel: "They owe you",
     submit: "Create request link",
     shareText: (amount) => `Could you record ${amount} to me on Tally? Open the link to accept:`,
   },
@@ -121,6 +121,7 @@ export const bindSendLink = (root, data, initialDirection = ClaimDirection.SEND)
   const listEl = root.querySelector('[data-list="open-claims"]');
   const template = root.querySelector('[data-template="open-claim"]');
 
+  const currency = data?.currencies?.active || HOME_CURRENCY;
   let direction = COPY[initialDirection] ? initialDirection : ClaimDirection.SEND;
   const setDirection = (next) => {
     direction = next;
@@ -129,7 +130,8 @@ export const bindSendLink = (root, data, initialDirection = ClaimDirection.SEND)
     history.replaceState(null, "", `#send-link/${next}`);
     tabEls.forEach((tabEl) => tabEl.classList.toggle("request-tab--active", tabEl.dataset.direction === next));
     hintEl.textContent = COPY[next].hint;
-    amountLabelEl.textContent = COPY[next].amountLabel;
+    // Links are in the active currency (TIP-11).
+    amountLabelEl.textContent = `${COPY[next].amountLabel} (${(getCurrency(currency)?.symbol ?? currency).trim()})`;
     submitLabelEl.textContent = COPY[next].submit;
     recordFieldEls.forEach((fieldEl) => {
       fieldEl.hidden = next === ClaimDirection.FRIEND;
@@ -159,7 +161,7 @@ export const bindSendLink = (root, data, initialDirection = ClaimDirection.SEND)
     if (direction !== ClaimDirection.FRIEND && !(amount > 0)) return setError("Add the amount.");
     setError("");
     submitEl.disabled = true;
-    const created = await createOfflineClaim({ direction, recipientName: name, amount, note: noteEl.value });
+    const created = await createOfflineClaim({ direction, recipientName: name, amount, note: noteEl.value, currency });
     submitEl.disabled = false;
     // On success the data change re-renders this page with the new link on top.
     if (!created) setError("Couldn't create the link.");

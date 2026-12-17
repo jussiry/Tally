@@ -5,7 +5,9 @@ The interface between the persisted app state and the realtime transport.
 connect to and what to deliver (`getRealtimeSnapshot`), a way to merge ledger
 batches received during sync (`addLedgerEntries`), receipts of its own
 deliveries (`markPeerMessageReceived`, `updateLastSyncedAt`), and a handler
-for verified inbound peer messages (`applyInboundPeerMessage`).
+for verified inbound peer messages (`applyInboundPeerMessage`), the
+currencies friends share (`storeSharedCurrencies`) and currency definitions
+(`storeCurrencyDefinitions`).
 
 Keeping this surface in its own file makes the transport dependency on app
 state explicit — command modules don't reach for these functions, and
@@ -22,6 +24,8 @@ import {
   isPeerEligibleFriendshipStatus,
 } from "../utils/friendships.js";
 import { asTrimmedString, hasUser } from "../state-utils.js";
+import { applySharedCurrencies, getMySharedCurrencies, getSelfDefinitions } from "../currency-sharing.js";
+import { verifyDefinition, verifyDefinitions } from "../currency-definitions.js";
 import { buildView } from "../ui/view-model.js";
 import {
   loadData,
@@ -127,7 +131,56 @@ export const getRealtimeSnapshot = async () => {
     // STUN servers for WebRTC ICE gathering. normalizeAppState seeds the
     // default when absent, so this is already a clean list.
     stunServers: Array.isArray(state.stun_servers) ? state.stun_servers : [],
+    // The currencies this user shares with friends (TIP-11 §Sharing).
+    sharedCurrencies: getMySharedCurrencies(state.ledger, state.user.id, friends, state.currency_definitions),
+    // Definitions of defined currencies this device holds, for friends and
+    // own devices that lack them (TIP-11 §How definitions travel).
+    currencyDefinitions: state.currency_definitions || {},
   };
+};
+
+/**
+ * Store the currencies a friend shared (`currencies_shared`); persisted only
+ * when the list changed, so a repeat announcement redraws nothing.
+ */
+export const storeSharedCurrencies = async (friendId, payload) => {
+  const state = await loadState();
+  if (!hasUser(state)) return false;
+  if (!applySharedCurrencies(state, asTrimmedString(friendId), payload)) return false;
+  await persistAndBuildView(state);
+  return true;
+};
+
+/**
+ * Keep the definitions someone handed over (`currency_definitions`) that this
+ * device lacks, each checked against its hash. Persisted only when one is new.
+ */
+export const storeCurrencyDefinitions = async (payload) => {
+  const verified = await verifyDefinitions(payload?.definitions);
+  const state = await loadState();
+  if (!hasUser(state)) return false;
+  const known = state.currency_definitions || {};
+  const fresh = Object.keys(verified).filter((id) => !known[id]);
+  if (!fresh.length) return false;
+  state.currency_definitions = { ...known, ...Object.fromEntries(fresh.map((id) => [id, verified[id]])) };
+  await persistAndBuildView(state);
+  return true;
+};
+
+// Currencies this user defined on another device arrive as self entries
+// carrying their definition; keep each one that matches its id.
+const absorbSelfDefinitions = async (state) => {
+  const known = state.currency_definitions || {};
+  let changed = false;
+  for (const { id, definition } of getSelfDefinitions(state.ledger, state.user.id)) {
+    if (known[id]) continue;
+    const verified = await verifyDefinition(id, definition);
+    if (!verified) continue;
+    known[id] = verified;
+    changed = true;
+  }
+  if (changed) state.currency_definitions = { ...known };
+  return changed;
 };
 
 /**
@@ -150,6 +203,7 @@ export const addLedgerEntries = async (entries) => {
       state.ledger.filter((entry) => !knownIds.has(entry.id))
     );
     reconcileFriendshipStatuses(state);
+    await absorbSelfDefinitions(state);
     await persistAndBuildView(state);
   }
   return added;

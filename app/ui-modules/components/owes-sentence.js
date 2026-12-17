@@ -2,7 +2,7 @@
 owes-sentence component helpers.
 
 Wires up the live preview amounts in an `.owes-sentence` block: as the user
-types into the amount input, the −€X / +€X spans under each name update in
+types into the amount input, the −€X / +€X spans (in the page's currency) under each name update in
 sync and become visible. When the amount is 0/empty the spans stay in the
 layout (visibility: hidden) so the form below never jumps.
 
@@ -18,24 +18,30 @@ amount is positive.
 @category ui
 */
 
-const formatAmount = (parsed) =>
-  parsed % 1 === 0 ? String(parsed) : parsed.toFixed(2);
+import { HOME_CURRENCY, formatAmount, toMinor } from "../../js/money.js";
+
+// "+€12" for a whole amount, "+€12.50" otherwise: formatAmount without a
+// whole amount's trailing zeros.
+const formatPreview = (value, currency, sign) => {
+  const minor = toMinor(Number.isFinite(value) && value > 0 ? value : 0, currency);
+  return formatAmount(sign * minor, currency, "signed").replace(/\.0+(?=\D*$)/, "");
+};
 
 export const bindOwesPreview = ({
   amountEl,
   debtorAmountEl,
   creditorAmountEl,
+  currency = HOME_CURRENCY,
 }) => {
   const update = () => {
     const parsed = parseFloat(amountEl?.value);
     const hasAmount = Number.isFinite(parsed) && parsed > 0;
-    const formatted = hasAmount ? formatAmount(parsed) : "0";
     if (debtorAmountEl) {
-      debtorAmountEl.textContent = `−€${formatted}`;
+      debtorAmountEl.textContent = formatPreview(parsed, currency, -1);
       debtorAmountEl.classList.toggle("is-visible", hasAmount);
     }
     if (creditorAmountEl) {
-      creditorAmountEl.textContent = `+€${formatted}`;
+      creditorAmountEl.textContent = formatPreview(parsed, currency, 1);
       creditorAmountEl.classList.toggle("is-visible", hasAmount);
     }
   };

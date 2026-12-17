@@ -6,6 +6,7 @@ It keeps all tally-page specific rendering logic local to this module so the app
 */
 
 import { formatAmount } from "../../js/money.js";
+import { setAmount } from "../../js/ui/amount.js";
 import { isAcceptedFriendshipStatus } from "../../js/utils/friendships.js";
 
 const closePanel = (button, panel) => {
@@ -101,28 +102,31 @@ const renderInlineList = (root, list, templateSelector, options = {}) => {
   });
 };
 
+/**
+ * The currency chooser's detail on this page: your tally in each currency.
+ * @returns {(code: string) => { text: string, className: string } | null}
+ */
+export const tallyCurrencyDetail = (data) => (code) => {
+  const total = data.currencies.tallies[code]?.total ?? 0;
+  if (!total) return null;
+  return { text: formatAmount(total, code, "signed"), className: total > 0 ? "pos" : "neg" };
+};
+
 export const bindTally = (root, data) => {
-  // Totals are in the home currency (view-model.js).
+  // Totals are in the active currency (view-model.js).
   const currency = data.totals.currency;
-  root.querySelector('[data-bind="total-tally"]').textContent = formatAmount(
-    data.totals.totalTally, currency, "net"
-  );
-  root.querySelector('[data-bind="friends-owe-total"]').textContent = formatAmount(
-    data.totals.friendsOweTotal, currency, "signed"
-  );
-  root.querySelector('[data-bind="you-owe-total"]').textContent = formatAmount(
-    -data.totals.youOweTotal, currency, "signed"
-  );
+  setAmount(root.querySelector('[data-bind="total-tally"]'), data.totals.totalTally, currency, "net");
+  setAmount(root.querySelector('[data-bind="friends-owe-total"]'), data.totals.friendsOweTotal, currency, "signed");
+  setAmount(root.querySelector('[data-bind="you-owe-total"]'), -data.totals.youOweTotal, currency, "signed");
   const trustAgreementsTotalEl = root.querySelector(
     '[data-bind="trust-agreements-total"]'
   );
   if (trustAgreementsTotalEl) {
-    const total = data.totals.trustAgreements || 0;
-    trustAgreementsTotalEl.textContent = formatAmount(total, currency);
+    setAmount(trustAgreementsTotalEl, data.totals.trustAgreements || 0, currency);
   }
-  root.querySelector('[data-bind="available-trust"]').textContent = formatAmount(
-    data.totals.availableTrust, currency
-  );
+  setAmount(root.querySelector('[data-bind="available-trust"]'), data.totals.availableTrust, currency);
+  // A private currency isn't routed, so it has no trust agreements (TIP-11).
+  if (data.currencies?.private?.includes(currency)) root.querySelector(".trust-hero")?.remove();
 
   const acceptedFriends = data.friends.filter((friend) =>
     isAcceptedFriendshipStatus(friend.friendship_status)
@@ -140,12 +144,14 @@ export const bindTally = (root, data) => {
     list: '[data-list="friends-owe"]',
     template: '[data-template="trust-item"]',
   }, {
+    formatAmount: (entry) => formatAmount(entry.tally, currency, "signed"),
     skipSignClass: true,
   });
   renderInlineList(root, youOwe, {
     list: '[data-list="you-owe"]',
     template: '[data-template="trust-item"]',
   }, {
+    formatAmount: (entry) => formatAmount(entry.tally, currency, "signed"),
     skipSignClass: true,
   });
 

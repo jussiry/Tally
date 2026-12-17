@@ -4,8 +4,9 @@ Three-client recovery scenario.
 Setup:
   Alice, Bob, Carol each start from a solo fixture (just their identity, no
   connections). Live friend-pairing is driven via data.js so both sides of
-  each handshake accumulate real ledger entries. Bob then sends Alice an
-  IOU, Carol sends Alice an IOU, and Bob lowers the shared trust limit.
+  each handshake accumulate real ledger entries. Bob then sends Alice IOUs
+  in euros and hours, Carol in euros, dollars and a private currency she
+  defines (🍪), and Bob lowers the shared trust limit.
 
 Recovery:
   Alice is reloaded. Because createSeededClient injects the solo fixture as
@@ -14,8 +15,8 @@ Recovery:
   gone. Bob and Carol remain online with their full ledgers intact.
 
 Assertions:
-  After reconnect + sync Alice's connections, debts, trust limits, and
-  ledger must match the pre-wipe snapshot, proving that sync_hello/sync_data
+  After reconnect + sync Alice's connections, debts in every currency, the
+  🍪 definition, trust limits, and ledger must match the pre-wipe snapshot, proving that sync_hello/sync_data
   alone can fully reconstitute a user from peers without any server-side state.
 
   Trust limit recovery works because friend_accept now echoes
@@ -35,6 +36,21 @@ const TRUST_LIMIT_INITIAL = 100;
 const TRUST_LIMIT_LOWERED = 40;
 const BOB_IOU_AMOUNT = 25;
 const CAROL_IOU_AMOUNT = 15;
+// Tallies in other currencies, on Alice's side (minor units).
+const OTHER_TALLIES = {
+  bob: { HOUR: 200 },
+  carol: { USD: 750 },
+};
+const COOKIE_AMOUNT = 4;
+const COOKIE = { symbol: "🍪", decimals: 0, meaning: "One home-baked cookie.", private: true };
+
+const defineCurrency = (client, definition) =>
+  client.page.evaluate(async (def) => {
+    const { defineCurrency } = await import("/dist/js/commands/currency.js");
+    const result = await defineCurrency(def);
+    if (result?.error) throw new Error(result.error);
+    return result.id;
+  }, definition);
 
 // ---------------------------------------------------------------------------
 // Page-side helpers: commands run through helpers.runCommand (fire-and-poll,
@@ -55,10 +71,12 @@ const readSnapshot = async (client) => {
         person_name: c.person_name,
         friendship_status: c.friendship_status,
         debt_eur: c.tally / 100,
+        tallies: Object.fromEntries(Object.entries(c.tallies || {}).filter(([, amount]) => amount)),
         trust_credit_limit_eur: c.trust_limit / 100,
         recent_transactions_count: c.transactions.length,
       })),
       contactIds: Object.keys(state.contacts || {}),
+      definitions: state.currency_definitions || {},
       ledgerCount: Array.isArray(state.ledger) ? state.ledger.length : 0,
       outboxCount: Array.isArray(state.outbox) ? state.outbox.length : 0,
     };
@@ -150,7 +168,38 @@ module.exports = {
       amount: CAROL_IOU_AMOUNT,
       message: "Taxi share",
     });
+    await callData(bob, "createTransaction", {
+      friendId: ALICE.publicKeyNpub,
+      amount: OTHER_TALLIES.bob.HOUR / 100,
+      message: "Fixing the bike",
+      currency: "HOUR",
+    });
+    await callData(carol, "createTransaction", {
+      friendId: ALICE.publicKeyNpub,
+      amount: OTHER_TALLIES.carol.USD / 100,
+      message: "Book",
+      currency: "USD",
+    });
+    const cookieId = await defineCurrency(carol, COOKIE);
+    await callData(carol, "createTransaction", {
+      friendId: ALICE.publicKeyNpub,
+      amount: COOKIE_AMOUNT,
+      message: "Cookies",
+      currency: cookieId,
+    });
     await harness.delay(2000);
+
+    // Every currency's tally with each friend, on Alice's side.
+    const expectedTallies = {
+      [BOB.publicKeyNpub]: { EUR: BOB_IOU_AMOUNT * 100, ...OTHER_TALLIES.bob },
+      [CAROL.publicKeyNpub]: { EUR: CAROL_IOU_AMOUNT * 100, ...OTHER_TALLIES.carol, [cookieId]: COOKIE_AMOUNT },
+    };
+    const sorted = (tallies) => JSON.stringify(Object.entries(tallies || {}).sort());
+    const talliesMatch = (snap) =>
+      Object.entries(expectedTallies).every(
+        ([id, tallies]) => sorted(findConnection(snap, id)?.tallies) === sorted(tallies)
+      );
+    const knowsCookie = (snap) => snap?.definitions?.[cookieId]?.symbol === COOKIE.symbol;
 
     // --- Bob lowers the trust limit with Alice (auto-applies on Alice) ---
     await callData(bob, "updateTrustLimit", ALICE.publicKeyNpub, TRUST_LIMIT_LOWERED);
@@ -166,7 +215,9 @@ module.exports = {
         return (
           bobC?.debt_eur === BOB_IOU_AMOUNT &&
           bobC?.trust_credit_limit_eur === TRUST_LIMIT_LOWERED &&
-          carolC?.debt_eur === CAROL_IOU_AMOUNT
+          carolC?.debt_eur === CAROL_IOU_AMOUNT &&
+          talliesMatch(snap) &&
+          knowsCookie(snap)
         );
       },
       { label: "Alice to fully absorb Bob's IOU, Carol's IOU, and lowered trust limit" }
@@ -194,7 +245,9 @@ module.exports = {
           bobC?.friendship_status === "accepted" &&
           carolC?.friendship_status === "accepted" &&
           bobC?.debt_eur === BOB_IOU_AMOUNT &&
-          carolC?.debt_eur === CAROL_IOU_AMOUNT
+          carolC?.debt_eur === CAROL_IOU_AMOUNT &&
+          talliesMatch(snap) &&
+          knowsCookie(snap)
         );
       },
       { timeoutMs: 20000, label: "Alice to recover friendships and debts via sync" }
@@ -215,15 +268,18 @@ module.exports = {
     // so Alice ends up at the lowered value.
     assert.equal(recoveredBob.trust_credit_limit_eur, TRUST_LIMIT_LOWERED);
     assert.equal(recoveredCarol.trust_credit_limit_eur, TRUST_LIMIT_INITIAL);
-    assert.equal(recoveredBob.recent_transactions_count, 1);
-    assert.equal(recoveredCarol.recent_transactions_count, 1);
+    assert.deepEqual(recoveredBob.tallies, expectedTallies[BOB.publicKeyNpub], "Bob's tallies in every currency");
+    assert.deepEqual(recoveredCarol.tallies, expectedTallies[CAROL.publicKeyNpub], "Carol's tallies in every currency");
+    assert.deepEqual(recovered.definitions[cookieId], preWipe.definitions[cookieId], "The 🍪 definition came back from Carol");
+    assert.equal(recoveredBob.recent_transactions_count, 2);
+    assert.equal(recoveredCarol.recent_transactions_count, 3);
 
     // Ledger should be non-empty after recovery. Strict equality to preWipe
     // is too tight (outbound-only friend_request entries can differ) but we
-    // expect at least the two tx_created + two friend_accept entries.
+    // expect at least the five tx_created + two friend_accept entries.
     assert.ok(
-      recovered.ledgerCount >= 4,
-      `Expected ledger to contain at least 4 entries after recovery, got ${recovered.ledgerCount}`
+      recovered.ledgerCount >= 7,
+      `Expected ledger to contain at least 7 entries after recovery, got ${recovered.ledgerCount}`
     );
 
     return {

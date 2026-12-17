@@ -27,6 +27,7 @@ import { verifyTallyAuthorship } from "./peer/authorship.js";
 import { MessageType } from "./peer/messages.js";
 import { isValidSchedule, normalizeSchedule } from "./recurring.js";
 import { isKnownCurrency } from "./money.js";
+import { isDefinedCurrencyId } from "./currency-definitions.js";
 import {
   isPresent,
   readAmount,
@@ -714,6 +715,10 @@ const VALUE_RULES: Record<string, (payload: Record<string, unknown>) => boolean>
     p.header_id.length > 0 &&
     hasAmount(p) &&
     (p.note === undefined || typeof p.note === "string"),
+  // A self entry (TIP-11): a currency this user defined, with its definition
+  // so their other devices know it. Readers check it against the id.
+  [MessageType.CURRENCY_DEFINED]: (p) =>
+    isDefinedCurrencyId(p.currency) && typeof p.definition === "object" && p.definition !== null,
   // Not a money value, but readers trust the shape: a list of type names.
   // `choices`, when present, maps type names to on/off.
   [MessageType.NOTIFICATION_PREFS]: (p) =>

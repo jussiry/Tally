@@ -19,7 +19,8 @@ request is no promise, so nothing is owed until the opener signs that record.
 @category command
 */
 
-import { HOME_CURRENCY, fromMinor, moneyPayload, toMinor } from "../money.js";
+import { HOME_CURRENCY, addDefinedCurrencies, fromMinor, isDefinedCurrency, isKnownCurrency, moneyPayload, toMinor } from "../money.js";
+import { verifyDefinition } from "../currency-definitions.js";
 import { loadData, loadState, persistAndBuildView } from "../app-state.js";
 import { MessageType } from "../peer/messages.js";
 import { queuePeerMessage } from "../peer/outbox.js";
@@ -45,17 +46,21 @@ export const getClaimLink = (state, claim) =>
     secret: claim.secret,
     senderName: state.user.name,
     recipientName: claim.recipient_name,
-    // Links carry a decimal amount in euros (utils/claim-link.js).
+    // Links carry a decimal amount, its currency, and the definition of a
+    // defined one (utils/claim-link.js).
     amount: fromMinor(claim.amount, claim.currency),
+    currency: claim.currency,
+    definition: state.currency_definitions?.[claim.currency] ?? null,
     note: claim.note,
     relays: getShareableRelays(state),
   });
 
-export const createOfflineClaim = async ({ direction, recipientName, amount, note }) => {
+export const createOfflineClaim = async ({ direction, recipientName, amount, note, currency = HOME_CURRENCY }) => {
   const normalizedDirection = Object.values(ClaimDirection).includes(direction) ? direction : ClaimDirection.SEND;
   const isInvitation = normalizedDirection === ClaimDirection.FRIEND;
-  // A decimal amount as typed, in the home currency.
-  const normalizedAmount = isInvitation ? 0 : toMinor(amount, HOME_CURRENCY);
+  if (!isKnownCurrency(currency)) return null;
+  // A decimal amount as typed, in the chosen currency.
+  const normalizedAmount = isInvitation ? 0 : toMinor(amount, currency);
   const name = asTrimmedString(recipientName);
   if (!name || (!isInvitation && !(normalizedAmount > 0))) return null;
 
@@ -71,7 +76,7 @@ export const createOfflineClaim = async ({ direction, recipientName, amount, not
     // Self-addressed entries never leave the user's own devices.
     secret,
     amount: normalizedAmount,
-    currency: HOME_CURRENCY,
+    currency,
     note: isInvitation ? "" : asTrimmedString(note),
     recipient_name: name,
   };
@@ -103,6 +108,20 @@ const sendFriendRequestWithProof = async (state, parsed) => {
 };
 
 /**
+ * A link in a defined currency must carry a definition that matches it; the
+ * definition is then known for showing the amount, before anything is saved.
+ * Returns false for a link whose currency can't be read.
+ */
+export const verifyClaimCurrency = async (parsed) => {
+  if (!parsed?.amount || !isDefinedCurrency(parsed.currency)) return true;
+  const definition = await verifyDefinition(parsed.currency, parsed.definition);
+  if (!definition) return false;
+  parsed.definition = definition;
+  addDefinedCurrencies({ [parsed.currency]: definition });
+  return true;
+};
+
+/**
  * Opener side: act on a record link, on a brand-new account or an existing
  * one, whether or not the author is already a friend. For a request, the
  * caller has already asked the user to agree. Resolves "sent", "self" or
@@ -116,8 +135,12 @@ export const claimFromLink = async (parsed) => {
   const friend = getFriend(state, parsed.key);
   if (isDeactivatedFriendshipStatus(friend?.friendship_status)) return "unavailable";
 
+  if (!(await verifyClaimCurrency(parsed))) return "unavailable";
+  if (isDefinedCurrency(parsed.currency) && parsed.definition) {
+    state.currency_definitions = { ...(state.currency_definitions || {}), [parsed.currency]: parsed.definition };
+  }
   const payment = parsed.isRequest
-    ? { claim_id: parsed.claimId, amount: toMinor(parsed.amount, "EUR"), currency: "EUR", note: parsed.note }
+    ? { claim_id: parsed.claimId, amount: toMinor(parsed.amount, parsed.currency), currency: parsed.currency, note: parsed.note }
     : null;
   if (payment && isAcceptedFriendshipStatus(friend?.friendship_status)) {
     await sendLinkRecord(state, parsed.key, payment);

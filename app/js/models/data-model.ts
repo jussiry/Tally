@@ -15,6 +15,8 @@ import {
   PENDING_CREDIT_LIMIT_LOWERED,
 } from "../utils/friendships.js";
 import { DEFAULT_STUN_SERVERS, normalizeStunList } from "../utils/stun-url.js";
+import { HOME_CURRENCY, isCurrencyCode, isKnownCurrency } from "../money.js";
+import { type CurrencyDefinition, normalizeDefinitionStore } from "../currency-definitions.js";
 
 export const DATA_MODEL_VERSION = 5;
 
@@ -222,6 +224,23 @@ export interface RootState {
    * reload keeps the holds. Shape and lifecycle: js/routed/payments.js.
    */
   routed_payments: Record<string, any>[];
+  /**
+   * The currency the UI shows and amounts start in (TIP-11): the one chosen
+   * last in any currency chooser. Per device; HOME_CURRENCY until one is chosen.
+   */
+  active_currency: string;
+  /**
+   * What each friend shares (TIP-11 §Sharing): friend id → currency → how
+   * many of that friend's friends they hold a balance in it with. Replaced
+   * whole by each `currencies_shared` message; orders the currency chooser.
+   */
+  friend_currencies: Record<string, Record<string, number>>;
+  /**
+   * Definitions of currencies someone defined (TIP-11), by id, each checked
+   * against its id when it was added. Per device; definitions travel in
+   * `currency_definitions` messages and in `currency_defined` self entries.
+   */
+  currency_definitions: Record<string, CurrencyDefinition>;
 }
 
 // ---------------------------------------------------------------------------
@@ -470,6 +489,9 @@ export const createEmptyAppState = (userPerson: any): RootState => {
     outbox: [],
     processed_peer_message_ids: [],
     routed_payments: [],
+    active_currency: HOME_CURRENCY,
+    friend_currencies: {},
+    currency_definitions: {},
   };
 };
 
@@ -522,5 +544,45 @@ export const normalizeAppState = (state: any): RootState | null => {
           .filter((payment: any) => payment && typeof payment === "object" && typeof payment.id === "string")
           .map((payment: any) => clonePlainObject(payment))
       : [],
+    ...normalizeCurrencyFields(state),
+    friend_currencies: normalizeFriendCurrencies(state.friend_currencies),
   };
+};
+
+// The active currency stays when it is standard or its definition is stored.
+const normalizeCurrencyFields = (state: any) => {
+  const currency_definitions = normalizeDefinitionStore(state.currency_definitions);
+  const active = state.active_currency;
+  const active_currency =
+    isKnownCurrency(active) || (typeof active === "string" && currency_definitions[active]) ? active : HOME_CURRENCY;
+  return { active_currency, currency_definitions };
+};
+
+/** At most this many currencies kept from one friend's announcement. */
+export const MAX_SHARED_CURRENCIES = 64;
+
+/**
+ * One friend's shared currencies, cleaned: well-formed codes only, each with
+ * a whole count of at least 1, at most MAX_SHARED_CURRENCIES of them.
+ */
+export const normalizeSharedCurrencies = (input: any): Record<string, number> => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const out: Record<string, number> = {};
+  for (const [code, count] of Object.entries(input)) {
+    if (Object.keys(out).length >= MAX_SHARED_CURRENCIES) break;
+    const n = Number(count);
+    if (!isCurrencyCode(code) || !Number.isInteger(n) || n < 1) continue;
+    out[code] = Math.min(n, 1_000_000);
+  }
+  return out;
+};
+
+const normalizeFriendCurrencies = (input: any): Record<string, Record<string, number>> => {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return {};
+  const out: Record<string, Record<string, number>> = {};
+  for (const [friendId, shared] of Object.entries(input)) {
+    const cleaned = normalizeSharedCurrencies(shared);
+    if (friendId && Object.keys(cleaned).length) out[friendId] = cleaned;
+  }
+  return out;
 };

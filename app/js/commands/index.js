@@ -14,3 +14,4 @@ export * from "./recurring-payment.js";
 export * from "./user.js";
 export * from "./notification-prefs.js";
 export * from "./friendship-default.js";
+export * from "./currency.js";

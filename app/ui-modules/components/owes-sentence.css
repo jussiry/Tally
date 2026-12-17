@@ -102,10 +102,38 @@ Slot positions are fixed by CSS so the markup order can vary between pages
   text-align: right;
 }
 
+/* The currency: a button that opens the page's currency chooser
+   (currency-chooser.js), with a small caret to say so. */
 .amount-row-currency {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+  padding: 2px 0 2px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  font: inherit;
   font-size: 20px;
   font-weight: 700;
   color: var(--ink);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.amount-row-currency::after {
+  content: "";
+  width: 0;
+  height: 0;
+  margin-left: 3px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-top: 5px solid var(--muted);
+}
+
+.amount-row-currency:focus-visible {
+  outline: 3px solid var(--accent-strong);
+  outline-offset: 2px;
 }
 
 .amount-row-for {

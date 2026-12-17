@@ -18,7 +18,7 @@ sent once, and accepting it sets up the recurring payment from this side
 @category command
 */
 
-import { HOME_CURRENCY, moneyPayload, toMinor } from "../money.js";
+import { HOME_CURRENCY, isKnownCurrency, moneyPayload, toMinor } from "../money.js";
 import { MessageType } from "../peer/messages.js";
 import { isAcceptedFriendshipStatus } from "../utils/friendships.js";
 import { asTrimmedString, createId, hasUser } from "../state-utils.js";
@@ -35,12 +35,13 @@ import { normalizeSchedule } from "../recurring.js";
 import { queueRecurringPaymentCreated } from "./recurring-payment.js";
 
 /**
- * @param {{ friendId: string, amount: number, message?: string, schedule?: object | null }} options
+ * @param {{ friendId: string, amount: number, message?: string, schedule?: object | null, currency?: string }} options
  */
-export const requestPayment = async ({ friendId, amount, message, schedule = null }) => {
+export const requestPayment = async ({ friendId, amount, message, schedule = null, currency = HOME_CURRENCY }) => {
   const normalizedFriendId = asTrimmedString(friendId);
-  // A decimal amount as typed, in the home currency.
-  const normalizedAmount = toMinor(amount, HOME_CURRENCY);
+  if (!isKnownCurrency(currency)) return loadData();
+  // A decimal amount as typed, in `currency`.
+  const normalizedAmount = toMinor(amount, currency);
   if (!normalizedFriendId || !(normalizedAmount > 0)) {
     return loadData();
   }
@@ -64,7 +65,7 @@ export const requestPayment = async ({ friendId, amount, message, schedule = nul
     type: MessageType.PAYMENT_REQUEST,
     payload: {
       request_id: requestId,
-      ...moneyPayload(normalizedAmount, HOME_CURRENCY),
+      ...moneyPayload(normalizedAmount, currency),
       note: trimmedMessage,
       ...(normalizedSchedule ? { schedule: normalizedSchedule } : {}),
     },

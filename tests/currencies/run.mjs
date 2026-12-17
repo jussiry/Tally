@@ -53,9 +53,9 @@ check("ksat typed", toMinor("12.5", "KSAT"), 12500);
 check("timebank hour", formatAmount(150, "HOUR"), "1.50 h");
 check("HOUR as version 2", moneyPayload(25, "HOUR"), { v: 2, amount: 25, currency: "HOUR" });
 check("won have no decimals", formatAmount(5000, "KRW"), "₩5000");
-check("euros written as version 1", moneyPayload(1250, "EUR"), { amount_eur: 12.5 });
-check("other currencies only as version 2", moneyPayload(1250, "USD"), { v: 2, amount: 1250, currency: "USD" });
-check("euro limit as version 1", limitPayload(5000, "EUR", "credit_limit_eur", "trust_limit"), { credit_limit_eur: 50 });
+check("euros written as version 2", moneyPayload(1250, "EUR"), { v: 2, amount: 1250, currency: "EUR" });
+check("other currencies as version 2", moneyPayload(1250, "USD"), { v: 2, amount: 1250, currency: "USD" });
+check("euro limit as version 2", limitPayload(5000, "EUR", "trust_limit"), { v: 2, trust_limit: { amount: 5000, currency: "EUR" } });
 
 // --- Upcasting ------------------------------------------------------------
 
@@ -102,6 +102,10 @@ check("unknown version rejected", valid("name_changed", { v: 3, name: "x" }), fa
 // What an app from before TIP-11 sees in a version 2 record: no amount_eur,
 // so its own value rule fails and it drops the record.
 check("v2 carries no amount_eur", "amount_eur" in moneyPayload(200, "USD"), false);
+check("v2 euros carry no amount_eur", "amount_eur" in moneyPayload(200, "EUR"), false);
+check("v2 euro transaction accepted", valid("transaction_created", { transaction_id: "t", ...moneyPayload(500, "EUR") }), true);
+check("v2 euro limit accepted", valid("credit_limit_suggestion", limitPayload(5000, "EUR", "trust_limit")), true);
+check("v2 zero accept limit accepted", valid("friend_accept", { accepter_name: "B", ...limitPayload(0, "EUR", "trust_limit") }), true);
 
 // --- Balances ---------------------------------------------------------------
 
@@ -191,6 +195,187 @@ check("contact back links too", migrated.state.contacts[BOB].friends[0].trust_li
 check("a changed tally is noted", migrated.notes, [
   "npub_bob: the tally was €42.00, the records on this device add up to €0.00",
 ]);
+
+// --- The currency chooser's order (Part 2) -----------------------------------
+
+const { orderCurrencies, friendCurrencies, currenciesWithTally } = await import(
+  "../../app/dist/js/utils/currency-order.js"
+);
+const { getMySharedCurrencies, applySharedCurrencies, countSharedCurrencies } = await import(
+  "../../app/dist/js/currency-sharing.js"
+);
+const { encodePayUri, parseIouUri } = await import("../../app/dist/js/utils/qr-uri.js");
+
+const presets = orderCurrencies();
+check("presets first, in their set order", presets.slice(0, 7), ["EUR", "USD", "HOUR", "KSAT", "BTC", "XAU", "XAG"]);
+check("then the other fiat currencies by code", presets.slice(7, 10), ["AUD", "BRL", "CAD"]);
+check("every standard currency once", new Set(presets).size, presets.length);
+check(
+  "tallies first, largest in whole units (€50 before ₿0.001 = 100 000 sat)",
+  currenciesWithTally({ BTC: { total: 100000, gross: 100000 }, EUR: { total: -5000, gross: 5000 } }),
+  ["EUR", "BTC"]
+);
+check(
+  "a tally that nets to zero still counts, after net ones",
+  currenciesWithTally({ USD: { total: 0, gross: 2000 }, SEK: { total: 100, gross: 100 } }),
+  ["SEK", "USD"]
+);
+check(
+  "then currencies friends share, most shared first",
+  orderCurrencies({ tallies: { USD: { total: 100, gross: 100 } }, shared: { HOUR: 1, KSAT: 3, USD: 5 } }).slice(0, 4),
+  ["USD", "KSAT", "HOUR", "EUR"]
+);
+check(
+  "the sentence's currencies come before everything",
+  orderCurrencies({ tallies: { USD: { total: 100, gross: 100 } }, first: ["XAU"] }).slice(0, 3),
+  ["XAU", "USD", "EUR"]
+);
+check("unknown currencies are left out", orderCurrencies({ first: ["ZZZ"] })[0], "EUR");
+check(
+  "a friend's currencies: tallies by size, then what they share",
+  friendCurrencies({ EUR: -200, HOUR: 300, USD: 0 }, { USD: 2, EUR: 1 }),
+  ["HOUR", "EUR", "USD"]
+);
+
+const shareState = {
+  user: {
+    id: "me",
+    friends: [
+      { person_id: "bob", friendship_status: "accepted" },
+      { person_id: "carol", friendship_status: "accepted" },
+      { person_id: "dave", friendship_status: "pending_incoming" },
+    ],
+  },
+  friend_currencies: {},
+};
+const shareLedger = [
+  tx("bob", "me", { transaction_id: "t1", amount_eur: 10 }),
+  // Carol's euros net to zero: nothing to share.
+  tx("carol", "me", { transaction_id: "t2", amount_eur: 5 }),
+  tx("me", "carol", { transaction_id: "t3", amount_eur: 5 }),
+  tx("bob", "me", { transaction_id: "t4", v: 2, amount: 300, currency: "HOUR" }),
+  // Dave isn't an accepted friend.
+  tx("dave", "me", { transaction_id: "t5", amount_eur: 9 }),
+];
+check(
+  "shared: currencies with a non-zero balance, counted per accepted friend",
+  Object.fromEntries(Object.entries(getMySharedCurrencies(shareLedger, "me", shareState.user.friends)).sort()),
+  { EUR: 1, HOUR: 1 }
+);
+check("a friend's list is stored", applySharedCurrencies(shareState, "bob", { currencies: { EUR: 3, HOUR: 1 } }), true);
+check("the same list again changes nothing", applySharedCurrencies(shareState, "bob", { currencies: { HOUR: 1, EUR: 3 } }), false);
+check("bad codes and counts are dropped", (applySharedCurrencies(shareState, "carol", { currencies: { usd: 2, KSAT: -1, BTC: 1.5, SEK: 2 } }), shareState.friend_currencies.carol), { SEK: 2 });
+check("a pending friend's list is ignored", applySharedCurrencies(shareState, "dave", { currencies: { EUR: 1 } }), false);
+check(
+  "how many friends share each",
+  countSharedCurrencies(shareState.friend_currencies, new Set(["bob", "carol"])),
+  { EUR: 1, HOUR: 1, SEK: 1 }
+);
+check("an empty list forgets the friend's", (applySharedCurrencies(shareState, "carol", { currencies: {} }), "carol" in shareState.friend_currencies), false);
+
+check("a pay code in euros has no currency", encodePayUri("npub1x", 5, "tea").includes("currency"), false);
+check("a pay code in hours names it", parseIouUri(encodePayUri("npub1x", 1.5, "help", { currency: "HOUR" })).currency, "HOUR");
+check("an old pay code reads as euros", parseIouUri("iou://pay?key=npub1x&amount=5").currency, "EUR");
+check("a malformed currency reads as euros", parseIouUri("iou://pay?key=npub1x&amount=5&currency=<b>").currency, "EUR");
+
+// --- Defined currencies (TIP-11 §Identity) --------------------------------
+
+const defs = await import("../../app/dist/js/currency-definitions.js");
+const money = await import("../../app/dist/js/money.js");
+const sharing = await import("../../app/dist/js/currency-sharing.js");
+
+const { encodeClaimLink, parseClaimHash } = await import("../../app/dist/js/utils/claim-link.js");
+
+const hour = { symbol: "h", decimals: 2, meaning: "One hour of any work. All hours are equal." };
+const hourId = await defs.currencyIdOf(hour);
+check("an id is cur_ and a sha-256", /^cur_[0-9a-f]{64}$/.test(hourId), true);
+check(
+  "spacing and Unicode composition don't change the id",
+  await defs.currencyIdOf({ symbol: " h ", decimals: 2, meaning: "One  hour of any work.\nAll hours are equal. " }),
+  hourId
+);
+check("é composed or not is one currency", await defs.currencyIdOf({ ...hour, meaning: "Caf\u00e9" }), await defs.currencyIdOf({ ...hour, meaning: "Cafe\u0301" }));
+check("decimals are part of the id", (await defs.currencyIdOf({ ...hour, decimals: 0 })) === hourId, false);
+check("an emoji is one character", defs.countGraphemes("👨‍👩‍👧"), 1);
+check("a family emoji fits the symbol", defs.definitionProblem(defs.normalizeDefinition({ ...hour, symbol: "👨‍👩‍👧" })), null);
+check("five characters is too long", defs.definitionProblem(defs.normalizeDefinition({ ...hour, symbol: "hours" })) !== null, true);
+check("no symbol", defs.definitionProblem(defs.normalizeDefinition({ ...hour, symbol: "  " })), "Give the currency a symbol.");
+check("no meaning", defs.definitionProblem(defs.normalizeDefinition({ ...hour, meaning: "" })), "Say what one unit is.");
+check("nine decimals", defs.definitionProblem(defs.normalizeDefinition({ ...hour, decimals: 9 })), "Choose the smallest step.");
+check("501 characters", defs.definitionProblem(defs.normalizeDefinition({ ...hour, meaning: "x".repeat(501) })) !== null, true);
+check("a definition verifies against its id", await defs.verifyDefinition(hourId, hour), defs.normalizeDefinition(hour));
+check("a changed meaning doesn't", await defs.verifyDefinition(hourId, { ...hour, meaning: "One hour of my work." }), null);
+check(
+  "handed-over definitions are keyed by their own hash, bad ones dropped",
+  Object.keys(await defs.verifyDefinitions([hour, { symbol: "", decimals: 2, meaning: "x" }, "junk"])),
+  [hourId]
+);
+check("similar meanings", defs.meaningSimilarity("One hour of any work", "an hour of any work, all equal") > 0.4, true);
+check("different meanings", defs.meaningSimilarity("One hour of any work", "a litre of milk") < 0.2, true);
+
+money.registerDefinedCurrencies({ [hourId]: defs.normalizeDefinition(hour) });
+check("a defined currency is known once registered", money.isKnownCurrency(hourId), true);
+check("its symbol goes after the number", money.formatAmount(250, hourId), "2.50 h");
+check("its name is the first sentence", money.getCurrency(hourId).name, "One hour of any work.");
+check("an unknown defined currency shows the currency sign", money.formatAmount(250, `cur_${"0".repeat(64)}`), "2.50 ¤");
+check("v2 records in it are valid", valid("transaction_created", { transaction_id: "t", ...moneyPayload(250, hourId) }), true);
+check("your own unused defined currencies come after shared, before the presets", orderCurrencies({ shared: { USD: 2 }, defined: [hourId] }).slice(0, 3), ["USD", hourId, "EUR"]);
+
+check("private is part of the id", (await defs.currencyIdOf({ ...hour, private: true })) === hourId, false);
+check("private: false is the same as leaving it out", await defs.currencyIdOf({ ...hour, private: false }), hourId);
+check("a private definition keeps the flag", defs.normalizeDefinition({ ...hour, private: true }).private, true);
+check("a public one has no flag at all", "private" in defs.normalizeDefinition({ ...hour, private: "yes" }), false);
+
+// --- Privacy and self entries (TIP-11 §Sharing) -----------------------------
+
+const defined = (id, currency, definition, from = "me") => ({
+  id, type: "currency_defined", from_user_id: from, to_user_id: from, payload: { currency, definition },
+});
+const selfLedger = [defined("s1", hourId, hour), defined("s2", hourId, hour, "bob")];
+check("a currency_defined entry carries the definition", sharing.getSelfDefinitions(selfLedger, "me").map(({ id }) => id), [hourId]);
+check("currency_defined passes the value rules", valid("currency_defined", { currency: hourId, definition: hour }), true);
+check("…only for a defined currency", valid("currency_defined", { currency: "EUR", definition: hour }), false);
+const broom = { symbol: "🧹", decimals: 0, meaning: "Cleaning the flat once.", private: true };
+const otherId = await defs.currencyIdOf(broom);
+// Known here, so its records count in tallies.
+money.addDefinedCurrencies({ [otherId]: defs.normalizeDefinition(broom) });
+const known = { [hourId]: defs.normalizeDefinition(hour), [otherId]: defs.normalizeDefinition(broom) };
+check("a standard currency is shared", sharing.isCurrencyShared("EUR", known), true);
+check("a public defined one is shared", sharing.isCurrencyShared(hourId, known), true);
+check("a private one never is", sharing.isCurrencyShared(otherId, known), false);
+check("nor one whose definition hasn't arrived", sharing.isCurrencyShared(`cur_${"1".repeat(64)}`, known), false);
+const privacyLedger = [
+  tx("bob", "me", { transaction_id: "p1", ...moneyPayload(3, otherId) }),
+  tx("bob", "me", { transaction_id: "p2", ...moneyPayload(500, "USD") }),
+  tx("bob", "me", { transaction_id: "p3", ...moneyPayload(200, hourId) }),
+];
+check(
+  "a private currency isn't announced, a public defined one is",
+  sharing.getMySharedCurrencies(privacyLedger, "me", shareState.user.friends, known),
+  { USD: 1, [hourId]: 1 }
+);
+check("defined currencies named in records", [...sharing.definedCurrenciesIn(privacyLedger)].sort(), [otherId, hourId].sort());
+check(
+  "a friend is given the definitions in your records with them",
+  Object.keys(sharing.definitionsFor({ scope: "friend", entries: privacyLedger.slice(0, 2), definitions: { [otherId]: {}, [hourId]: {} } })),
+  [otherId]
+);
+check(
+  "your own device is given all of them",
+  Object.keys(sharing.definitionsFor({ scope: "self", entries: [], definitions: { [otherId]: {}, [hourId]: {} } })).length,
+  2
+);
+
+// --- Links in a currency (TIP-4) --------------------------------------------
+
+const linkBase = { direction: "request", claimId: "c1", key: "npub1abc", secret: "s".repeat(43) };
+const euroLink = parseClaimHash(new URL(encodeClaimLink("https://t", { ...linkBase, amount: 5 })).hash);
+check("a euro link names no currency and reads as euros", euroLink.currency, "EUR");
+const hourLink = parseClaimHash(
+  new URL(encodeClaimLink("https://t", { ...linkBase, amount: 1.5, currency: hourId, definition: hour })).hash
+);
+check("a link in a defined currency names it", hourLink.currency, hourId);
+check("…and carries its definition", hourLink.definition, hour);
 
 console.log(failures ? `\n${failures} failing` : "\nall passing");
 process.exit(failures ? 1 : 0);

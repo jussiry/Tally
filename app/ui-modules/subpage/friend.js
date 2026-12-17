@@ -1,7 +1,7 @@
 /*
 This module binds the friend detail subpage. It renders tally/trust summary cards, injects friend-specific labels, and lists recent transactions.
 
-It also exposes navigation triggers to related subpages by wiring the trust tile click target from the current friend context.
+The tally and trust limit show as one box per currency with this friend (TIP-11), two to a row: the active currency's first, then the others with a tally or a trust limit. A private currency's box has no trust limit; a trust limit opens the trust page in its currency. The records card can be filtered to one currency.
 
 A deactivated friendship (after a default) shows its records read-only as history, with the default notice on top, a way to suggest or answer reactivation, and a button to delete the history (commands/friendship-default.js).
 
@@ -41,7 +41,9 @@ import {
   isDeactivatedFriendshipStatus,
 } from "../../js/utils/friendships.js";
 import { formatDate } from "../../js/ui/format.js";
-import { HOME_CURRENCY, formatAmount } from "../../js/money.js";
+import { formatAmount, getCurrency, isDefinedCurrency, isKnownCurrency } from "../../js/money.js";
+import { getTrustLimit } from "../../js/utils/trust-limits.js";
+import { setActiveCurrency } from "../../js/commands/currency.js";
 import { setAmount } from "../../js/ui/amount.js";
 import { createFriendIcon, setFriendIconStatus } from "../components/friend-icon.js";
 import { initInfiniteList } from "../../js/ui/infinite-list.js";
@@ -49,30 +51,136 @@ import { getConnectedPeerIds, getServerPresentPeerIds } from "../../js/peer/stat
 import { ConfirmVariant, showConfirmModal } from "../components/confirm-modal.js";
 import { isSameRelayUrl } from "../../js/utils/relay-url.js";
 
+/**
+ * The currencies to show a box for with this friend: the active one always,
+ * first, then any with a tally (largest first) or a trust limit.
+ */
+const friendCurrencyCodes = (friend, active) => {
+  const tallies = friend?.tallies || {};
+  const withTally = Object.keys(tallies)
+    .filter((code) => tallies[code] && code !== active)
+    .sort((left, right) => Math.abs(tallies[right]) - Math.abs(tallies[left]));
+  const withTrust = Object.keys({ ...(friend?.trust_limits || {}), ...(friend?.pending_trust_limits || {}) }).filter(
+    (code) => code !== active && !withTally.includes(code) && isKnownCurrency(code)
+  );
+  return [active, ...withTally, ...withTrust];
+};
+
+/**
+ * One box per currency (TIP-11), two to a row: who owes whom, the tally, and
+ * unless the currency is private, the trust limit as a button that opens the
+ * trust page in that currency. The active currency's box comes first; what a
+ * routed payment holds is known for the active currency only.
+ */
+const renderCurrencyBoxes = (root, data, { friend, friendId, friendshipStatus, hasRecords, isDeactivated }) => {
+  const listEl = root.querySelector('[data-list="friend-currencies"]');
+  const template = root.querySelector('[data-template="friend-currency"]');
+  if (!listEl || !(template instanceof HTMLTemplateElement)) return;
+  const active = data.totals.currency;
+  const privateCodes = data.currencies?.private || [];
+  const codes = hasRecords ? friendCurrencyCodes(friend, active) : [active];
+  const canEditTrust =
+    Boolean(friendId) &&
+    (friendshipStatus === FriendshipStatus.ACCEPTED || friendshipStatus === FriendshipStatus.PENDING_OUTGOING);
+  listEl.replaceChildren(
+    ...codes.map((code) => {
+      const box = /** @type {HTMLElement} */ (template.content.firstElementChild.cloneNode(true));
+      const name = getCurrency(code)?.name ?? code;
+      const isPrivate = privateCodes.includes(code);
+      box.dataset.currency = code;
+
+      const tally = friend?.tallies?.[code] ?? 0;
+      const labelEl = box.querySelector('[data-bind="tally-label"]');
+      if (labelEl) {
+        labelEl.textContent = isDeactivated
+          ? tally >= 0 ? "owed you" : "you owed"
+          : isAcceptedFriendshipStatus(friendshipStatus)
+          ? tally >= 0 ? "owes you" : "you owe"
+          : "Friendship";
+      }
+      const amountEl = /** @type {HTMLElement | null} */ (box.querySelector('[data-bind="tally-amount"]'));
+      if (amountEl) {
+        if (hasRecords) {
+          setAmount(amountEl, tally, code, "signed");
+          amountEl.classList.toggle("pos", tally >= 0);
+          amountEl.classList.toggle("neg", tally < 0);
+          amountEl.title = name;
+        } else {
+          amountEl.textContent = friendshipStatus === FriendshipStatus.REJECTED ? "Rejected" : "Pending";
+        }
+      }
+      const heldEl = /** @type {HTMLElement | null} */ (box.querySelector('[data-bind="tally-held"]'));
+      if (heldEl && code === active) {
+        const held = Math.max(friend?.held_out || 0, friend?.held_in || 0);
+        heldEl.hidden = !(held > 0);
+        heldEl.textContent = held > 0 ? `${formatAmount(held, code)} held for a payment in progress` : "";
+      }
+
+      const trustButton = box.querySelector('[data-section="trust-limit"]');
+      if (trustButton instanceof HTMLButtonElement) {
+        if (isPrivate) {
+          // Private currencies aren't routed, so they have no trust limits.
+          trustButton.remove();
+        } else {
+          const limit = getTrustLimit(friend, code);
+          const suggested = friendshipStatus === FriendshipStatus.PENDING_OUTGOING;
+          const trustAmountEl = /** @type {HTMLElement | null} */ (trustButton.querySelector('[data-bind="trust-amount"]'));
+          if (trustAmountEl) setAmount(trustAmountEl, limit, code);
+          const what = suggested ? "Suggested trust limit" : "Trust limit";
+          trustButton.title = what;
+          trustButton.setAttribute("aria-label", `${what}: ${formatAmount(limit, code)}`);
+          if (canEditTrust) {
+            trustButton.addEventListener("click", async () => {
+              if (code !== active) await setActiveCurrency(code);
+              window.location.hash = `trust/${friendId}`;
+            });
+          } else {
+            trustButton.disabled = true;
+          }
+        }
+      }
+      return box;
+    })
+  );
+};
+
+/** The records filter's choice per friend, kept while the page redraws. */
+const recordsFilterByFriend = new Map();
+
 const formatDefaultDate = (iso) => {
   const parsed = new Date(iso);
   if (Number.isNaN(parsed.getTime())) return "";
   return parsed.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
 };
 
+/** "€20.00, $5.00 and 3 🧽": amounts of several currencies, largest first. */
+const listAmounts = (entries) => {
+  const texts = [...entries]
+    .sort((left, right) => Math.abs(right.amount) - Math.abs(left.amount))
+    .map(({ amount, currency }) => formatAmount(amount, currency));
+  return texts.length > 1 ? `${texts.slice(0, -1).join(", ")} and ${texts.at(-1)}` : texts[0] ?? "";
+};
+
+/** A friend's non-zero tallies split by sign, as `{currency, amount}` lists. */
+const splitTallies = (entries) => ({
+  owed: entries.filter((entry) => entry.amount < 0),
+  owing: entries.filter((entry) => entry.amount > 0),
+});
+
 // The default notice, from this user's side. The tallies are the author's at
-// the time: negative when the author owed. Part 1 names the home currency's.
+// the time, in every currency: negative where the author owed (defaulted),
+// positive where the author was owed (absolved). A default covers them all.
 const describeDefault = (info, friendName) => {
   if (!info) return "This friend connection is deactivated.";
-  const tally = info.tallies.find((money) => money.currency === HOME_CURRENCY)?.amount ?? 0;
-  const amount = formatAmount(tally);
+  const { owed, owing } = splitTallies(info.tallies || []);
   const date = formatDefaultDate(info.created_at);
-  const text = info.is_mine
-    ? tally < 0
-      ? `You defaulted on ${amount}`
-      : tally > 0
-      ? `You absolved ${friendName}'s tally of ${amount}`
-      : "You deactivated this friend connection"
-    : tally < 0
-    ? `${friendName} defaulted on ${amount}`
-    : tally > 0
-    ? `${friendName} absolved your tally of ${amount}`
-    : `${friendName} deactivated this friend connection`;
+  const who = info.is_mine ? "You" : friendName;
+  const whose = info.is_mine ? `${friendName}'s` : "your";
+  const parts = [
+    owed.length ? `defaulted on ${listAmounts(owed)}` : "",
+    owing.length ? `absolved ${whose} tally of ${listAmounts(owing)}` : "",
+  ].filter(Boolean);
+  const text = parts.length ? `${who} ${parts.join(" and ")}` : `${who} deactivated this friend connection`;
   return date ? `${text} on ${date}.` : `${text}.`;
 };
 
@@ -154,12 +262,6 @@ export const bindFriendDetail = (root, data, friendId) => {
   const labelEl = root.querySelector('[data-bind="friend-label"]');
   const headerRight = root.querySelector('[data-slot="subpage-header-right"]');
   const bodyEl = root.querySelector('[data-section="friend-body"]');
-  const tallyLabelEl = root.querySelector('[data-bind="tally-label"]');
-  const tallyAmountEl = root.querySelector('[data-bind="tally-amount"]');
-  const tallyHeldEl = root.querySelector('[data-bind="tally-held"]');
-  const trustTitleEl = root.querySelector('[data-bind="trust-title"]');
-  const trustAmountEl = root.querySelector('[data-bind="trust-amount"]');
-  const trustButton = root.querySelector('[data-section="trust-limit"]');
   const listEl = root.querySelector('[data-list="friend-transactions"]');
   const txTemplate = root.querySelector('[data-template="tx-item"]');
   const friendRequestEl = root.querySelector('[data-section="friend-request-notification"]');
@@ -183,22 +285,29 @@ export const bindFriendDetail = (root, data, friendId) => {
 
   const friendName = friend?.person_name || "Friend";
   const friendFirstName = friendName.split(/\s+/)[0] || friendName;
-  const tally = friend?.tally ?? 0;
+  // The page shows the active currency's figures (TIP-11; view-model.js).
+  const currency = data.totals.currency;
   const isOnline = getConnectedPeerIds().includes(friendId);
   const isRelay = !isOnline && getServerPresentPeerIds().includes(friendId);
   const isDeactivated = isDeactivatedFriendshipStatus(friendshipStatus);
   // Accepted and deactivated friendships both have records to show.
   const hasRecords = isAcceptedFriendshipStatus(friendshipStatus) || isDeactivated;
-  const tallyText = formatAmount(tally);
+  // Defaulting covers every currency at once (commands/friendship-default.js),
+  // so the label and text name all of them, not just the active one.
+  const { owed, owing } = splitTallies(
+    Object.entries(friend?.tallies || {}).map(([code, amount]) => ({ currency: code, amount }))
+  );
+  const owedText = listAmounts(owed);
+  const owingText = listAmounts(owing);
   const friendDangerActionLabel = isDeactivated
     ? "Delete history"
-    : tally > 0 ? "Absolve tally" : tally < 0 ? "Default on tally" : "Deactivate friend connection";
+    : owed.length ? "Default on tally" : owing.length ? "Absolve tally" : "Deactivate friend connection";
   const friendDangerBody = isDeactivated
     ? `This deletes your records with ${friendName} from this device and your other devices. **After this you can't restore the friendship yourself.**\n\nIf ${friendName} keeps their copy, they can still suggest reactivating it, and their copy of the records comes back with the suggestion.`
-    : tally > 0
-    ? `${friendName} currently **owes you ${tallyText}**. This action will absolve ${friendName} and also deactivate your friend connection, stopping any activity between you two.\n\nIf you want to reset the tally without deactivating the connection, you can do this by sending them ${tallyText}.\n\nIt is still possible to reactivate the friend connection and this tally later, if both of you agree to do so.`
-    : tally < 0
-    ? `You currently **owe ${friendName} ${tallyText}**. Resetting the tally can damage your friendship badly. It is strongly recommended to talk this through with ${friendName} before taking this step.\n\nThis action also stops any activity between you two. Though if both of you agree, the friend connection and current tally can be reactivated later.`
+    : owed.length
+    ? `You currently **owe ${friendName} ${owedText}**.${owing.length ? ` ${friendName} owes you ${owingText}, which this also absolves.` : ""} Resetting the tally can damage your friendship badly. It is strongly recommended to talk this through with ${friendName} before taking this step.\n\nThis action also stops any activity between you two. Though if both of you agree, the friend connection and current tally can be reactivated later.`
+    : owing.length
+    ? `${friendName} currently **owes you ${owingText}**. This action will absolve ${friendName} and also deactivate your friend connection, stopping any activity between you two.\n\nIf you want to reset the tally without deactivating the connection, you can do this by sending them ${owingText}.\n\nIt is still possible to reactivate the friend connection and this tally later, if both of you agree to do so.`
     : `With this action, you deactivate your friend connection to ${friendName}, stopping any activity between you two. The record history will remain visible on this page.\n\nThe friend connection can be reactivated later if both of you agree to do so.`;
 
   if (titleEl) {
@@ -314,51 +423,13 @@ export const bindFriendDetail = (root, data, friendId) => {
       if (friendRemoveActionsEl) friendRemoveActionsEl.hidden = false;
     }
   }
-  if (trustTitleEl) {
-    trustTitleEl.textContent =
-      friendshipStatus === FriendshipStatus.PENDING_OUTGOING ? "Suggested trust limit" : "Trust limit";
-  }
-  if (trustAmountEl) {
-    trustAmountEl.textContent = formatAmount(friend?.trust_limit ?? 0);
-  }
-  if (
-    trustButton &&
-    friendId &&
-    (friendshipStatus === FriendshipStatus.ACCEPTED ||
-      friendshipStatus === FriendshipStatus.PENDING_OUTGOING)
-  ) {
-    trustButton.addEventListener("click", () => {
-      window.location.hash = `trust/${friendId}`;
-    });
-  } else if (trustButton) {
-    trustButton.classList.add("friend-stat--disabled");
-    trustButton.setAttribute("aria-disabled", "true");
-  }
-  if (tallyLabelEl) {
-    if (isDeactivated) {
-      tallyLabelEl.textContent = tally >= 0 ? "owed you" : "you owed";
-    } else if (isAcceptedFriendshipStatus(friendshipStatus)) {
-      tallyLabelEl.textContent = tally >= 0 ? "owes you" : "you owe";
-    } else {
-      tallyLabelEl.textContent = "Friendship";
-    }
-  }
-  if (tallyAmountEl) {
-    if (hasRecords) {
-      tallyAmountEl.textContent = formatAmount(tally, HOME_CURRENCY, "signed");
-      tallyAmountEl.classList.toggle("pos", tally >= 0);
-      tallyAmountEl.classList.toggle("neg", tally < 0);
-    } else {
-      tallyAmountEl.textContent =
-        friendshipStatus === FriendshipStatus.REJECTED ? "Rejected" : "Pending";
-      tallyAmountEl.classList.remove("pos", "neg");
-    }
-  }
-  if (tallyHeldEl) {
-    const held = Math.max(friend?.held_out || 0, friend?.held_in || 0);
-    tallyHeldEl.hidden = !(held > 0);
-    tallyHeldEl.textContent = held > 0 ? `${formatAmount(held, HOME_CURRENCY)} held for a payment in progress` : "";
-  }
+  renderCurrencyBoxes(root, data, {
+    friend,
+    friendId,
+    friendshipStatus,
+    hasRecords,
+    isDeactivated,
+  });
 
   const acceptButton = root.querySelector('[data-action="accept-friend"]');
   if (acceptButton && friendId) {
@@ -388,11 +459,11 @@ export const bindFriendDetail = (root, data, friendId) => {
   if (suggestionEl && hasPendingSuggestion) {
     suggestionEl.hidden = false;
     if (isIncoming === PENDING_CREDIT_LIMIT_LOWERED) {
-      const amountText = `${friendFirstName} lowered trust limit to ${formatAmount(pendingLimit)}`;
+      const amountText = `${friendFirstName} lowered trust limit to ${formatAmount(pendingLimit, currency)}`;
       if (suggestionLabelEl) suggestionLabelEl.textContent = amountText;
       if (suggestionOkActionsEl) suggestionOkActionsEl.hidden = false;
     } else {
-      const amountText = `Suggested trust limit* of ${formatAmount(pendingLimit)}`;
+      const amountText = `Suggested trust limit* of ${formatAmount(pendingLimit, currency)}`;
       if (suggestionLabelEl) suggestionLabelEl.textContent = amountText;
       if (isIncoming === true && suggestionActionsEl) suggestionActionsEl.hidden = false;
       if (isIncoming === false && suggestionCancelActionsEl) suggestionCancelActionsEl.hidden = false;
@@ -404,7 +475,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     agreeTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
 
-      await respondToTrustLimitSuggestion(friendId, true);
+      await respondToTrustLimitSuggestion(friendId, true, currency);
     });
   }
   const disagreeTrustButton = root.querySelector('[data-action="disagree-trust"]');
@@ -412,7 +483,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     disagreeTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
 
-      await respondToTrustLimitSuggestion(friendId, false);
+      await respondToTrustLimitSuggestion(friendId, false, currency);
     });
   }
   const cancelTrustButton = root.querySelector('[data-action="cancel-trust"]');
@@ -420,7 +491,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     cancelTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
 
-      await cancelTrustLimitSuggestion(friendId);
+      await cancelTrustLimitSuggestion(friendId, currency);
     });
   }
 
@@ -428,7 +499,7 @@ export const bindFriendDetail = (root, data, friendId) => {
   if (dismissTrustButton && friendId) {
     dismissTrustButton.addEventListener("click", async () => {
       if (suggestionEl) suggestionEl.hidden = true;
-      await dismissTrustLimitNotification(friendId);
+      await dismissTrustLimitNotification(friendId, currency);
     });
   }
 
@@ -626,7 +697,7 @@ export const bindFriendDetail = (root, data, friendId) => {
     return node;
   };
 
-  initInfiniteList(listEl, transactions, (tx) => {
+  const renderTx = (tx) => {
     const txNode = txTemplate.content.firstElementChild.cloneNode(true);
     const dateEl = txNode.querySelector('[data-bind="date"]');
     const amountTxEl = txNode.querySelector('[data-bind="amount"]');
@@ -643,5 +714,42 @@ export const bindFriendDetail = (root, data, friendId) => {
       noteEl.textContent = tx.note;
     }
     return txNode;
-  });
+  };
+
+  // The filter in the card's corner: all records, or one currency's. Shown
+  // when the records are in more than one currency.
+  const filterEl = /** @type {HTMLSelectElement | null} */ (root.querySelector('[data-bind="records-filter"]'));
+  const recordCurrencies = Array.from(new Set(transactions.map((tx) => tx.currency).filter(Boolean)));
+  let stopList = () => {};
+  const showRecords = (code) => {
+    stopList();
+    listEl.replaceChildren();
+    const shown = code ? transactions.filter((tx) => tx.currency === code) : transactions;
+    stopList = initInfiniteList(listEl, shown, renderTx);
+  };
+  let chosen = recordsFilterByFriend.get(friendId) ?? "";
+  if (!recordCurrencies.includes(chosen)) chosen = "";
+  if (filterEl && recordCurrencies.length > 1) {
+    const option = (value, text) => {
+      const node = document.createElement("option");
+      node.value = value;
+      node.textContent = text;
+      return node;
+    };
+    filterEl.replaceChildren(
+      option("", "All"),
+      ...recordCurrencies.map((code) => {
+        const info = getCurrency(code);
+        const symbol = (info?.symbol ?? code).trim();
+        return option(code, isDefinedCurrency(code) ? `${symbol} ${info?.name ?? ""}` : `${symbol} ${code}`);
+      })
+    );
+    filterEl.value = chosen;
+    filterEl.hidden = false;
+    filterEl.addEventListener("change", () => {
+      recordsFilterByFriend.set(friendId, filterEl.value);
+      showRecords(filterEl.value);
+    });
+  }
+  showRecords(chosen);
 };

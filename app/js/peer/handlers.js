@@ -27,7 +27,7 @@ import {
   getFriend,
   removeFriendRelationshipData,
 } from "../friends-helpers.js";
-import { HOME_CURRENCY, formatAmount, moneyPayload } from "../money.js";
+import { HOME_CURRENCY, formatAmount, limitPayload, moneyPayload } from "../money.js";
 import {
   getPendingTrustLimit,
   getTrustLimit,
@@ -143,7 +143,7 @@ const finaliseOfflineClaim = async (state, entry, claim, requesterName) => {
     const acceptMsg = await queuePeerMessage(state, {
       toUserId: claimantId,
       type: MessageType.FRIEND_ACCEPT,
-      payload: { accepter_name: state.user.name, trust_credit_limit_eur: 0 },
+      payload: { accepter_name: state.user.name, ...limitPayload(0, HOME_CURRENCY, "trust_limit") },
     });
     if (acceptMsg) appendLedgerEntryFromMessage(state, acceptMsg);
     await shareOsNotifyTypesWith(state, claimantId);

@@ -27,6 +27,7 @@ import {
   saveAppState,
 } from "./storage/indexeddb.js";
 import { reportError } from "./ui/error-report.js";
+import { registerDefinedCurrencies } from "./money.js";
 import { migrateAppState } from "./storage/migrations.js";
 import {
   generateNostrKeyPair,
@@ -90,6 +91,7 @@ export const loadState = async () => {
   const persistedState = await loadAppState();
   const migrationResult = migrateAppState(persistedState);
   cachedState = normalizeAppState(migrationResult.state);
+  registerDefinedCurrencies(cachedState?.currency_definitions);
   if (cachedState && !cachedState.device_id) {
     cachedState.device_id = generateDeviceId();
     // Persist only when we already have a user — otherwise the empty state has
@@ -118,6 +120,7 @@ export const persistState = async (state) => {
   }
 
   cachedState = normalizedState;
+  registerDefinedCurrencies(normalizedState.currency_definitions);
   await saveAppState(normalizedState);
   return normalizedState;
 };

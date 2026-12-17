@@ -50,6 +50,16 @@ export const MessageType = Object.freeze({
   ROUTED_CANCEL: "routed_cancel",
   ROUTED_STATUS: "routed_status",
   ROUTED_RECEIVED: "routed_received",
+  // The currencies a user holds balances in, for their friends' currency
+  // choosers (TIP-11 §Sharing; js/currency-sharing.js). Ephemeral.
+  CURRENCIES_SHARED: "currencies_shared",
+  // Definitions of currencies someone defined, for a friend or own device
+  // that holds records in them or was told about them (TIP-11). Ephemeral;
+  // each definition proves itself by its hash.
+  CURRENCY_DEFINITIONS: "currency_definitions",
+  // A self entry: the definition of a currency this user defined, so their
+  // other devices learn it (TIP-11; js/currency-sharing.js).
+  CURRENCY_DEFINED: "currency_defined",
   PING: "ping",
   PONG: "pong",
   RECEIVED: "received",
@@ -74,6 +84,8 @@ const NON_DURABLE_PEER_MESSAGE_TYPES = new Set([
   MessageType.RECEIVED,
   MessageType.SYNC_HELLO,
   MessageType.SYNC_DATA,
+  MessageType.CURRENCIES_SHARED,
+  MessageType.CURRENCY_DEFINITIONS,
   // Routing and routed-payment messages carry their own proofs where they
   // need one (a signed leg, a commit-key signature), so the transport adds
   // no authorship proof to them.
