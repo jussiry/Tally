@@ -164,6 +164,23 @@ summary::-webkit-details-marker {
   font-weight: 400;
 }
 
+/* "+2 ⊙": tallies in other currencies, in the trust limit's gray. */
+.amount .other-currencies {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-left: 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  vertical-align: 1px;
+}
+
+.amount .other-currencies svg {
+  width: 13px;
+  height: 13px;
+}
+
 .amount--muted {
   color: var(--muted);
   font-weight: 600;

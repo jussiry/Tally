@@ -18,13 +18,26 @@ import {
 // "+12.00 / 100 €": the tally, then the trust limit without trailing zeros.
 // Both in whole smallest units of `currency`. The symbol is a built-in one
 // (money.ts), or the currency's own picture.
-const formatTallyWithLimit = (tallyValue, trustLimitValue, currency = HOME_CURRENCY) => {
+// A private currency has no trust limit (TIP-11), so it shows the tally only.
+const formatTallyWithLimit = (tallyValue, trustLimitValue, currency = HOME_CURRENCY, isPrivate = false) => {
   const info = getCurrency(currency);
   const symbol = info?.symbol.trim() ?? currency;
   const symbolHtml = info?.icon ? `<img class="currency-icon" src="${info.icon}" alt="${symbol}" />` : symbol;
   const formattedDebt = formatAmount(tallyValue, currency, "signed").replace(symbol, "").trim();
+  if (isPrivate) return `${formattedDebt} <span class="trust-limit">${symbolHtml}</span>`;
   const trustLimit = String(Number(fromMinor(trustLimitValue || 0, currency).toFixed(info?.decimals ?? 2)));
   return `${formattedDebt} <span class="trust-limit">/ ${trustLimit} ${symbolHtml}</span>`;
+};
+
+// "+2 ⊙": how many other currencies hold a tally with this friend, so a
+// tally outside the active currency isn't hidden. Empty when there are none.
+const formatOtherCurrencies = (friend, currency) => {
+  const others = Object.entries(friend.tallies || {}).filter(
+    ([code, amount]) => code !== currency && amount
+  ).length;
+  if (!others) return "";
+  const label = `Tally in ${others} other ${others === 1 ? "currency" : "currencies"}`;
+  return ` <span class="other-currencies" title="${label}" aria-label="${label}">+${others}<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#icon-coin" /></svg></span>`;
 };
 
 const FLOATING_BUTTON_ID = "friends-add-button-floating";
@@ -55,7 +68,7 @@ const getPendingTrustLimit = (friend) => {
   return 0;
 };
 
-const getFriendRowState = (friend, currency) => {
+const getFriendRowState = (friend, currency, isPrivate) => {
   // A deactivated row looks like an active one; the section fades it.
   if (
     isAcceptedFriendshipStatus(friend.friendship_status) ||
@@ -63,7 +76,9 @@ const getFriendRowState = (friend, currency) => {
   ) {
     const tallyValue = friend.tally;
     return {
-      amountHtml: formatTallyWithLimit(tallyValue, friend.trust_limit, currency),
+      amountHtml:
+        formatTallyWithLimit(tallyValue, friend.trust_limit, currency, isPrivate) +
+        formatOtherCurrencies(friend, currency),
       amountClassName: tallyValue >= 0 ? "pos" : "neg",
     };
   }
@@ -260,13 +275,14 @@ export const bindFriends = (root, data) => {
     return compareFriendNames(leftFriend, rightFriend);
   });
 
+  const isActivePrivate = (data.currencies?.private || []).includes(data.totals.currency);
   const renderFriendRow = (friend) => {
     const node = friendTemplate.content.firstElementChild.cloneNode(true);
     const nameEl = node.querySelector('[data-bind="name"]');
     const amountEl = node.querySelector('[data-bind="amount"]');
     const iconEl = node.querySelector('[data-bind="friend-icon"]');
     const actionDotEl = node.querySelector('[data-bind="action-dot"]');
-    const rowState = getFriendRowState(friend, data.totals.currency);
+    const rowState = getFriendRowState(friend, data.totals.currency, isActivePrivate);
     node.addEventListener("click", () => {
       window.location.hash = `friend/${friend.person_id}`;
     });

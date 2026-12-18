@@ -112,6 +112,9 @@
   padding: 13px 12px 11px;
   display: grid;
   gap: 8px;
+  /* Rows from the top, so a box without a trust button (private currency)
+     lines its label and amount up with its neighbour's. */
+  align-content: start;
   justify-items: center;
   text-align: center;
   width: 100%;
