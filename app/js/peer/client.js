@@ -72,6 +72,7 @@ import {
   MessageType,
 } from "./messages.js";
 import {
+  UNKNOWN_MESSAGE_TYPE,
   isPeerEnvelope,
   unwrapPeerEnvelope,
   wrapPeerMessage,
@@ -1172,6 +1173,10 @@ const createRealtimeClient = () => {
         expectedRecipientId: currentSnapshot.userId,
       });
     } catch (error) {
+      if (error?.code === UNKNOWN_MESSAGE_TYPE) {
+        logRealtimeEvent(`Ignoring a "${error.messageType}" message from a newer app version`);
+        return null;
+      }
       reportError("Couldn't decrypt a message", {
         detail: `Failed to unwrap envelope from ${sourcePeerKey?.slice(0, 10)}…: ${String(error?.message || error)}`,
       });

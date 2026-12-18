@@ -100,6 +100,15 @@ const NON_DURABLE_PEER_MESSAGE_TYPES = new Set([
   MessageType.ROUTED_RECEIVED,
 ]);
 
+const KNOWN_PEER_MESSAGE_TYPES = new Set(Object.values(MessageType));
+
+/**
+ * True for a type this app version knows. A newer app may send types an older
+ * one has never heard of; those can't be told apart as signed or unsigned, so
+ * the receiver ignores them instead of failing their authorship check.
+ */
+export const isKnownPeerMessageType = (type) => KNOWN_PEER_MESSAGE_TYPES.has(type);
+
 export const isDurablePeerMessageType = (type) =>
   typeof type === "string" && type.length > 0 && !NON_DURABLE_PEER_MESSAGE_TYPES.has(type);
 

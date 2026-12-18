@@ -28,7 +28,10 @@ used the provider's legacy AES-GCM path and is decrypted, never sent.
 @category network
 */
 
-import { isDurablePeerMessageType } from "./messages.js";
+import { isDurablePeerMessageType, isKnownPeerMessageType } from "./messages.js";
+
+/** The `code` of the error thrown for an inner message of a type this app doesn't know. */
+export const UNKNOWN_MESSAGE_TYPE = "peer_unknown_message_type";
 import {
   signTallyMessage,
   verifyTallyAuthorship,
@@ -154,6 +157,16 @@ export const unwrapPeerEnvelope = async (envelope, { keyProvider, expectedRecipi
     throw new Error("Peer envelope to_user_id does not match its inner message.");
   }
 
+  // A type from a newer app version: whether it is meant to carry an
+  // authorship proof is unknown here (an older app once took a newer app's
+  // unsigned `currencies_shared` for a signed message that failed its check).
+  // The caller drops it quietly; the sender's newer app handles its own types.
+  if (!isKnownPeerMessageType(inner.type)) {
+    const error = new Error(`Peer envelope carries an unknown message type: ${String(inner.type)}`);
+    Object.assign(error, { code: UNKNOWN_MESSAGE_TYPE, messageType: inner.type });
+    throw error;
+  }
+
   // Verify authorship for durable messages. This is what lets us trust
   // forwarded messages later — transport encryption alone only proves the ECDH
   // peer produced the ciphertext; the authorship proof binds the content to its
@@ -161,7 +174,10 @@ export const unwrapPeerEnvelope = async (envelope, { keyProvider, expectedRecipi
   if (isDurablePeerMessageType(inner.type)) {
     const authorshipValid = await verifyTallyAuthorship(inner);
     if (!authorshipValid) {
-      throw new Error("Peer envelope inner authorship is invalid.");
+      // The type goes along so the error report says which message failed.
+      throw Object.assign(new Error(`Peer envelope inner authorship is invalid (${inner.type}).`), {
+        messageType: inner.type,
+      });
     }
   }
 
