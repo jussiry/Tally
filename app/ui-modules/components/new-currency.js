@@ -7,15 +7,17 @@ smallest step, and whether it is private. Privacy is part of the currency,
 the same for everyone and fixed for good; when on, the dialog explains who
 will still learn the currency exists.
 
-While the user types, currencies this device already knows with the same
-symbol or a similar meaning are offered instead, since two currencies for the
-same thing split the routes between friends. Creating one defines it
+While the user types the symbol or what one unit is, currencies this device
+already knows that match are listed below, with their full description so
+the user can judge whether it really is the same thing, and "Use this", which
+closes the dialog and makes that currency the active one. Two currencies for
+the same thing split the routes between friends. Creating one defines it
 (commands/currency.js defineCurrency) and makes it the active currency.
 @category ui
 */
 
 import { defineCurrency, setActiveCurrency } from "../../js/commands/index.js";
-import { getCurrency } from "../../js/money.js";
+import { getCurrency, isDefinedCurrency } from "../../js/money.js";
 import {
   MAX_MEANING_LENGTH,
   MAX_SYMBOL_GRAPHEMES,
@@ -25,9 +27,9 @@ import {
 } from "../../js/currency-definitions.js";
 import { showNotification } from "../../js/ui/notifications.js";
 
-/** Meanings at least this alike are offered as the same currency. */
-const SIMILAR_MEANING = 0.4;
-const MAX_SUGGESTIONS = 3;
+/** Descriptions at least this alike are offered (currency-definitions.ts meaningSimilarity). */
+const SIMILAR_MEANING = 0.5;
+const MAX_SUGGESTIONS = 4;
 
 const STEPS = [
   { decimals: 0, label: "1" },
@@ -40,7 +42,7 @@ const STEPS = [
 ];
 
 const PRIVATE_HELP =
-  "A private currency is never announced to friends, by you or anyone else. Only the people you send records in it to learn that it exists, and the people they in turn send it to. It has no trust limits, so it isn't routed through friends. Good for something only a few people share, such as turns cleaning the house in a shared flat. This can't be changed later.";
+  "A private currency is never announced to friends, by you or anyone else. Only the people you send it to learn that it exists, and the people they in turn send it to. It has no trust limits, so it isn't routed through friends. Good for something only a few people share, such as turns cleaning the house in a shared flat. This can't be changed later.";
 
 let open = false;
 
@@ -52,25 +54,47 @@ const el = (tag, className, text) => {
 };
 
 /**
- * Known currencies that look like the one being defined: the same symbol, or
- * a meaning that shares most of its words.
+ * How well a typed symbol matches a known currency, 0 to 1: the same symbol
+ * or code (typing "usd" finds the US dollar), or one symbol inside the other
+ * ("$" finds CA$ and A$ too). A lone letter is too common to count as part of
+ * another symbol ("h" isn't the Swiss franc's "CHF"); a lone sign like "$" is not.
+ * @param {string} typed
+ * @param {string} code
+ * @param {{ symbol: string }} info
+ */
+const symbolMatch = (typed, code, info) => {
+  const mine = typed.trim().toLowerCase();
+  if (!mine) return 0;
+  const theirs = info.symbol.trim().toLowerCase();
+  if (mine === theirs || mine === code.toLowerCase()) return 1;
+  const distinctive = (text) => Array.from(text).length >= 2 || !/\p{L}/u.test(text);
+  const inside =
+    (distinctive(mine) && theirs.includes(mine)) || (distinctive(theirs) && mine.includes(theirs));
+  return inside ? 0.6 : 0;
+};
+
+/** What a known currency is, in full: a defined one's meaning, a standard one's name and code. */
+const describe = (code, info) => (isDefinedCurrency(code) ? info.meaning ?? info.name : `${info.name} · ${code}`);
+
+/**
+ * Known currencies that match the one being defined, by symbol or by what one
+ * unit is, best first.
  * @param {{ symbol: string, meaning: string }} draft
  * @param {string[]} candidates
  */
-const findSimilar = (draft, candidates) => {
-  const symbol = draft.symbol.toLowerCase();
-  return candidates
+const findSimilar = (draft, candidates) =>
+  candidates
     .map((code) => {
       const info = getCurrency(code);
       if (!info) return null;
-      const sameSymbol = Boolean(symbol) && info.symbol.trim().toLowerCase() === symbol;
-      const score = draft.meaning ? meaningSimilarity(draft.meaning, info.meaning ?? info.name) : 0;
-      return sameSymbol || score >= SIMILAR_MEANING ? { code, info, rank: (sameSymbol ? 1 : 0) + score } : null;
+      const bySymbol = symbolMatch(draft.symbol, code, info);
+      const byMeaning = draft.meaning ? meaningSimilarity(draft.meaning, info.meaning ?? info.name) : 0;
+      const matches = bySymbol > 0 || byMeaning >= SIMILAR_MEANING;
+      return matches ? { code, info, rank: bySymbol + byMeaning } : null;
     })
     .filter(Boolean)
     .sort((left, right) => right.rank - left.rank)
     .slice(0, MAX_SUGGESTIONS);
-};
 
 /**
  * Show the dialog. `candidates` are the currencies to check against (the
@@ -202,15 +226,17 @@ export const openNewCurrency = ({ candidates = [], usage = () => "" } = {}) => {
     similar.replaceChildren();
     similar.hidden = matches.length === 0;
     if (!matches.length) return;
-    similar.append(el("p", "new-currency-similar-title", "You already know similar currencies. Use one instead?"));
+    similar.append(
+      el("p", "new-currency-similar-title", "These currencies you already know may be the same. Use one instead?")
+    );
     matches.forEach(({ code, info }) => {
       const item = el("div", "new-currency-similar-item");
       const symbol = el("span", "currency-menu-symbol", info.symbol.trim());
       const text = el("span", "new-currency-similar-text");
-      text.append(el("span", "new-currency-similar-name", info.meaning ?? info.name));
+      text.append(el("span", "new-currency-similar-name", describe(code, info)));
       const used = usage(code);
       if (used) text.append(el("small", "", used));
-      const use = el("button", "new-currency-use", "Use");
+      const use = el("button", "new-currency-use", "Use this");
       use.type = "button";
       use.addEventListener("click", () => void choose(code));
       item.append(symbol, text, use);

@@ -153,25 +153,38 @@ export const shortMeaning = (meaning: string, max = 60): string => {
   return first.length > max ? `${first.slice(0, max - 1).trimEnd()}…` : first;
 };
 
-const words = (text: string): Set<string> =>
-  new Set(
+// Words that say nothing about what a unit is, left out when comparing.
+const FILLER_WORDS = new Set([
+  "one", "the", "and", "for", "any", "all", "each", "every", "per", "with", "that",
+  "this", "from", "are", "its", "unit", "units", "same", "something", "thing",
+]);
+
+const words = (text: string): string[] => [
+  ...new Set(
     text
       .toLowerCase()
       .split(/[^\p{L}\p{N}]+/u)
-      .filter((word) => word.length >= 3)
-  );
+      .filter((word) => word.length >= 3 && !FILLER_WORDS.has(word))
+  ),
+];
+
+// "hour" and "hours", "cookie" and "cookies": one word starts the other.
+const sameWord = (left: string, right: string): boolean =>
+  left === right || left.startsWith(right) || right.startsWith(left);
 
 /**
- * How alike two meanings read, 0 to 1: shared words over all words. Used by
- * the New currency form to suggest an existing currency instead.
+ * How alike two descriptions read, 0 to 1: the share of the shorter one's
+ * words that the other has too, plurals counted as the same word and filler
+ * words ("one", "the", "unit") left out. Measuring against the shorter one
+ * lets a short name ("Timebank hour") match a long meaning ("One hour of any
+ * work") and the other way round. Used by the New currency form to offer an
+ * existing currency instead of a duplicate.
  */
 export const meaningSimilarity = (left: string, right: string): number => {
   const a = words(left);
   const b = words(right);
-  if (!a.size || !b.size) return 0;
-  let shared = 0;
-  a.forEach((word) => {
-    if (b.has(word)) shared += 1;
-  });
-  return shared / (a.size + b.size - shared);
+  if (!a.length || !b.length) return 0;
+  const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
+  const shared = shorter.filter((word) => longer.some((other) => sameWord(word, other))).length;
+  return shared / shorter.length;
 };

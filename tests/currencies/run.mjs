@@ -312,6 +312,9 @@ check(
 );
 check("similar meanings", defs.meaningSimilarity("One hour of any work", "an hour of any work, all equal") > 0.4, true);
 check("different meanings", defs.meaningSimilarity("One hour of any work", "a litre of milk") < 0.2, true);
+check("a short name matches a long meaning", defs.meaningSimilarity("One hour of work.", "Timebank hour"), 0.5);
+check("plurals count as the same word", defs.meaningSimilarity("Cookies", "One home-baked cookie."), 1);
+check("filler words don't match", defs.meaningSimilarity("One unit of the thing", "One unit of something else"), 0);
 
 money.registerDefinedCurrencies({ [hourId]: defs.normalizeDefinition(hour) });
 check("a defined currency is known once registered", money.isKnownCurrency(hourId), true);
