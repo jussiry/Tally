@@ -276,6 +276,17 @@ body.is-resizing-layout .layout-splitter {
   text-overflow: ellipsis;
 }
 
+/* A folder inside a group (TIPs → Implemented): a quieter, indented header
+   that folds its own list of pages. */
+#toc .toc-folder-button {
+  margin: 6px 0 2px;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+#toc .toc-folder > ul { padding-left: 10px; }
+#toc .toc-folder-count { font-weight: 400; opacity: 0.8; }
+
 /* A group whose single page is named after it: the header is a direct link
    (no caret). Reuses .toc-group sizing/case; text-decoration off. */
 #toc a.toc-group-link { text-decoration: none; }
@@ -544,6 +555,11 @@ a {
   border-radius: 999px;
   padding: 1px 8px;
 }
+
+/* Security level of a scheme (cryptographic-keys.html): <span class="tag" data-security>. */
+.tag[data-security="strong"] { --st: var(--st-implemented); }
+.tag[data-security="watch"]  { --st: var(--st-partial); }
+.tag[data-security="risk"]   { --st: #D9534F; }
 
 /* Banner on pages imported verbatim from Markdown, pending reconciliation. */
 .import-note {

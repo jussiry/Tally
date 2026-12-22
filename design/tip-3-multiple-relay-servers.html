@@ -11,7 +11,7 @@
     data-files="js/signaling/relay-pool.js js/signaling/relay-status-registry.js js/signaling/socket-client.js js/commands/relays.js js/utils/relay-url.js js/peer/outbox.js js/peer/envelope.js js/peer/bridge.js">
 <h1>TIP-3: Multiple Relay Servers</h1>
 <div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-3</td></tr><tr><td>Title</td><td>Multiple Relay Servers</td></tr><tr><td>Status</td><td>Implemented</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-05-21</td></tr></tbody></table></div>
-<blockquote><p><strong>Note:</strong> Phase 2 (my_relays peer message exchange) and Phase 3 refinements are tracked in the root TIPs folder as TIP-3-relay-sharing.md.</p></blockquote>
+<blockquote><p><strong>Note:</strong> Phase 2 (my_relays peer message exchange) and Phase 3 refinements continue in <a href="tip-3b-relay-sharing.html">TIP-3B Relay sharing</a>.</p></blockquote>
 <hr />
 <h2>Summary</h2>
 <p>Tally clients today connect to a single hardcoded relay (<code>/ws</code> on the server that also serves the app). This TIP describes how a client maintains simultaneous WebSocket connections to <strong>1–5 user-chosen relays</strong>, treats them as interchangeable transports for presence, WebRTC signalling, and offline envelope queueing, and falls back gracefully when one is down. Other Tally clients are not aware of which relays a given user is on — relays are picked locally and overlap with friends' relays opportunistically.</p>

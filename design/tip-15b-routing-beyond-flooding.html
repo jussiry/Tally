@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TIP-15B Routing beyond flooding — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="plan" data-files="js/routing/ js/peer/client.js server/signaling/websocket-server.js">
+<h1>TIP-15B: Routing Beyond Flooding</h1>
+<div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-15B</td></tr><tr><td>Title</td><td>Routing beyond flooding — one routing device per user, and faster algorithms</td></tr><tr><td>Status</td><td>Draft</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-12-22 (split from TIP-15)</td></tr><tr><td>Related</td><td><a href="tip-15-routing.html">TIP-15</a>, <a href="tip-7b-sleeping-routed-payments.html">TIP-7B</a>, <a href="tip-9-offline-intermediaries.html">TIP-9</a></td></tr></tbody></table></div>
+<blockquote><p><strong>Context:</strong> Routing version 1, flooding among online friends, is implemented; see <a href="tip-15-routing.html">TIP-15</a>, whose messages, purposes and privacy rules this keeps. This document covers what isn't built: one device per user answering searches, and algorithms that scale past a small network.</p></blockquote>
+<hr />
+<h2 id="several-devices-one-routing-device">Several devices: one routing device</h2>
+<p><strong>Initial plan, to be checked again before implementing.</strong> It leans on routing from a closed app (<a href="tip-7b-sleeping-routed-payments.html">TIP-7B</a> §Waking a closed app), which doesn't exist yet, and what that turns out to be able to do may change it.</p>
+<p><strong>The problem.</strong> Today every online device of a user may answer a search that passes through them, and each keeps its own holds. Two payments at once through two devices of the same friend could together pass that friend's trust limit, and a device that takes over doesn't know what the others have promised.</p>
+<p><strong>The rule.</strong> Every device still receives routing messages (<a href="tip-15-routing.html">TIP-15</a> §Implementation notes), but only one, the user's <em>routing device</em>, answers searches passing through. The others ignore them, and pay and receive as usual. It is chosen beforehand, not per search, so a search isn't slowed by the user's devices agreeing, and the holds stay in one place.</p>
+<ul><li><strong>Which device.</strong> In order: (1) the device the user chose ("Route payments through this device"), when it is connected; (2) otherwise a connected device, picked by a fixed order such as the smallest device id, which says nothing about which device is better and only makes every device reach the same answer; (3) when none is connected, the relay wakes one device with a push: the chosen one, otherwise one with push turned on. A phone that a push can wake may serve better than a laptop that is often closed, which is why the user's choice comes first; but while a device is connected it answers at once, with no notification shown.</li><li><strong>Connected</strong> means on a relay <em>and</em> answering pings from the user's other devices: a phone browser in the background can keep its relay connection open while its code is paused.</li><li><strong>No election messages.</strong> Every device works out the routing device from the same inputs (which devices are connected, and the user's choice, which syncs between them). While they briefly disagree, two devices may answer (today's behaviour) or one search may miss the user; neither loses money.</li><li><strong>Holds sync</strong> between the user's devices, so a device that becomes the routing device knows what is still in flight.</li></ul>
+<p><strong>To check before implementing:</strong> whether a push wakes a device fast enough for a payment's 20-second deadline; how a relay learns which device to wake (today it drops a routing message when no device of the user is connected, and never pushes one); and whether the fixed order should prefer something better than the device id, such as an installed app.</p>
+<hr />
+<h2 id="later-algorithms">Later algorithms</h2>
+<p>None of these is in version 1. <a href="tip-15-routing.html">TIP-15</a>'s interfaces (purposes, <code>findRoutes</code>, the transport) are meant not to rule them out.</p>
+<ul><li><strong>Meeting in the middle (recipient-side advertisement).</strong> The payer tells the payee, over their direct channel (<a href="tip-7-routed-payments.html">TIP-7</a> §Payer and payee), that a payment is coming. Both search toward each other for half the hops each, and the searches stop where they meet. That needs about twice the square root of the messages a one-sided flood sends, and lets routes grow longer.</li><li><strong>Remembered routes.</strong> The payer remembers that the payee was reachable in 3 legs through Bob, and tries Bob first next time.</li><li><strong>A neighbourhood view.</strong> Each node keeps a partial view of the graph two or three hops out, refreshed on sync.</li><li><strong>A vector map on relays.</strong> Each user publishes to relays a short vector computed from their position in the friendship graph, such that the distance between two vectors estimates the number of hops between those people. A search then goes greedily to the friend whose vector is nearest the target's, instead of to every friend. Relays hold vectors, not friend lists, so no friendship is published, though vectors do reveal who is near whom. Computing the vectors needs a scheme such as landmarks or spanning trees. The idea as recorded here is confirmed; its details come later. Related work on credit networks: SilentWhispers (landmark routing, 2017) and SpeedyMurmurs (embedding-based routing, 2018).</li><li><strong>Choosing by more than length.</strong> Prefer routes whose legs reduce existing debt instead of adding new debt (<a href="tip-7-routed-payments.html">TIP-7</a>), or with the most spare capacity.</li></ul>
+<hr />
+<h2>Open questions</h2>
+<ol><li><strong>Maximum legs:</strong> 3 to start; 4 when meeting in the middle arrives?</li></ol>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>

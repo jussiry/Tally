@@ -153,12 +153,40 @@
       '<span class="toc-group-caret" aria-hidden="true"></span>';
     var ul = document.createElement("ul");
     ul.hidden = !hasActive;
+    // Pages with a `folder` (TIPs → Drafts, Implemented) fold into a sub-list
+    // of their own, after the group's other pages, in order of first use. It opens only when it holds
+    // the current page, like a group.
+    var folders = {};
+    var folderHolders = [];
     g.pages.forEach(function (p) {
       var li = document.createElement("li");
       li.appendChild(makePageLink(p));
       if (isCurrent(p) && outline) li.appendChild(outline); // outline nested under the active page
-      ul.appendChild(li);
+      if (!p.folder) { ul.appendChild(li); return; }
+      var folder = folders[p.folder];
+      if (!folder) {
+        var folderPages = g.pages.filter(function (q) { return q.folder === p.folder; });
+        var folderActive = folderPages.some(isCurrent);
+        var holder = document.createElement("li");
+        holder.className = "toc-folder";
+        var folderBtn = document.createElement("button");
+        folderBtn.type = "button";
+        folderBtn.className = "toc-group toc-folder-button" + (folderActive ? " has-active" : "");
+        folderBtn.setAttribute("aria-expanded", String(folderActive));
+        folderBtn.innerHTML =
+          '<span class="toc-group-label">' + escapeHtml(p.folder) +
+          ' <span class="toc-folder-count">' + folderPages.length + "</span></span>" +
+          '<span class="toc-group-caret" aria-hidden="true"></span>';
+        var folderUl = document.createElement("ul");
+        folderUl.hidden = !folderActive;
+        holder.appendChild(folderBtn);
+        holder.appendChild(folderUl);
+        folderHolders.push(holder);
+        folder = folders[p.folder] = folderUl;
+      }
+      folder.appendChild(li);
     });
+    folderHolders.forEach(function (holder) { ul.appendChild(holder); });
     tocNav.appendChild(btn);
     tocNav.appendChild(ul);
   });
