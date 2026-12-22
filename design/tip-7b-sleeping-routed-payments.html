@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TIP-7B Sleeping routed payments — Design</title>
+  <link rel="stylesheet" href="assets/design.css" />
+</head>
+<body>
+  <main class="page" data-status="plan" data-files="js/routed/payments.js app/sw.js server/push/push-service.js server/signaling/websocket-server.js">
+<h1>TIP-7B: Sleeping Routed Payments</h1>
+<div class="table-scroll"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Number</td><td>TIP-7B</td></tr><tr><td>Title</td><td>Sleeping routed payments — hops whose app is closed</td></tr><tr><td>Status</td><td>Draft</td></tr><tr><td>Author</td><td>Jussi Rytkönen</td></tr><tr><td>Created</td><td>2026-12-22 (split from TIP-7)</td></tr><tr><td>Related</td><td><a href="tip-7-routed-payments.html">TIP-7</a>, <a href="tip-9-offline-intermediaries.html">TIP-9</a>, <a href="tip-5-os-notifications.html">TIP-5</a>, <a href="tip-14-encrypted-local-storage.html">TIP-14</a>, <a href="tip-15b-routing-beyond-flooding.html">TIP-15B</a></td></tr></tbody></table></div>
+<blockquote><p><strong>Context:</strong> Routed payments with every hop online are implemented; see <a href="tip-7-routed-payments.html">TIP-7</a>, whose records, flow and deadlines this builds on unchanged. This document covers the part that isn't built: a route through a friend whose app is closed.</p></blockquote>
+<hr />
+<h2 id="states">Asleep and unreachable hops</h2>
+<p>A hop is <a href="glossary.html#device-state">online, asleep or unreachable</a>: app open; app closed but wakeable by a push; or nothing can reach it. <a href="tip-7-routed-payments.html">TIP-7</a> version 1 requires every hop to be online, because the aim is instant payments and because a payment that sits half-signed for hours ties up credit along the whole route. The payer-signs-last rule doesn't depend on this: a later version can let proposals travel through relays to offline hops, with longer deadlines. The cost is longer reservations and more late commits, not weaker safety.</p>
+<h2 id="two-designs">Two designs</h2>
+<p>Each covers part of the asleep case:</p><ul><li><strong>Pre-approved routing</strong> (<a href="tip-9-offline-intermediaries.html">TIP-9</a>): the friend before the hop signs the hop's outgoing leg on its behalf, within an allowance the hop gave the friend after it, who keeps the count. It needs nothing from the hop's device, so it is tried first for an asleep hop too, whenever an allowance covers the amount.</li><li><strong>Waking a closed app</strong> (§Waking a closed app, below): the fallback for an asleep hop when no allowance covers the amount. It shows a notification.</li></ul>
+<h2 id="waking">Waking a closed app</h2>
+<p>A hop whose app is closed can still answer if a push wakes its service worker (<a href="tip-5-os-notifications.html">TIP-5</a>): it checks its reservations in IndexedDB, signs, and replies through the relay, since a service worker has no WebRTC. Two constraints shape this:</p>
+<ul><li><strong>Every push must show a notification.</strong> Browsers forbid silent pushes (TIP-5), and closing the notification before the push event ends counts as silent. Installing the app does not buy more silent pushes.</li><li><strong>One tagged notification, not one per payment.</strong> All background routing shows a notification with the same <code>tag</code> (<code>renotify: false</code>, <code>silent: true</code>), so each replaces the last: a quiet, updating status line such as "Routed 3 payments today" instead of a pile of alerts.</li></ul>
+<p>A hop whose key is locked at rest (<a href="tip-14-encrypted-local-storage.html">TIP-14</a>) cannot sign until the app has been opened, and must decline. Pushes should go out with <code>Urgency: high</code>, or Android power saving can delay them past the deadline.</p>
+<hr />
+<h2 id="to-check">To check before implementing</h2>
+<ul><li>Whether a push wakes a device fast enough for a payment's 20-second deadline, or deadlines must grow when a hop is asleep.</li><li>How the relay learns to wake a device: today it drops a routing message when no device of the user is connected, and never pushes one (<a href="tip-15-routing.html">TIP-15</a> §Implementation notes).</li><li>Which of a user's devices to wake: the routing device of <a href="tip-15b-routing-beyond-flooding.html">TIP-15B</a> §Several devices.</li></ul>
+  </main>
+  <script src="assets/pages.js"></script>
+  <script src="assets/design.js"></script>
+</body>
+</html>
