@@ -283,6 +283,55 @@
     }
     .feature-icon { color: var(--green); font-size: 17px; }
 
+    /* ── NOT YOUR NORMAL CRYPTO ── */
+    .crypto {
+      padding: clamp(80px,12vh,140px) clamp(24px,7vw,120px);
+      background: var(--bg-stripe); border-bottom: 1px solid var(--rule);
+    }
+    .crypto-row {
+      max-width: 1080px; margin: 0 auto;
+      display: grid; grid-template-columns: repeat(auto-fit,minmax(300px,1fr));
+      gap: 72px; align-items: center;
+    }
+    .crypto-row + .crypto-row { margin-top: 72px; }
+    .crypto-h2 {
+      font-family: 'DM Serif Display', serif;
+      font-size: clamp(28px,3.5vw,44px); font-weight: 400; line-height: 1.2; margin-bottom: 24px;
+    }
+    .crypto-h2 em { color: var(--green); font-style: italic; }
+    .crypto-body { color: var(--ink-mid); line-height: 1.75; margin-bottom: 20px; max-width: 480px; }
+    .crypto-body:last-child { margin-bottom: 0; }
+    .crypto-lead {
+      font-family: 'DM Serif Display', serif; color: var(--ink);
+      font-size: clamp(20px,2vw,24px); line-height: 1.45; margin-bottom: 20px; max-width: 480px;
+    }
+    .crypto-card {
+      background: var(--bg-card); border: 1px solid oklch(48% 0.14 120 / 0.2);
+      border-radius: 16px; padding: 24px;
+    }
+    .crypto-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .crypto-fig { text-align: center; }
+    .crypto-fig svg { width: 100%; height: auto; display: block; }
+    .crypto-fig-title { font-family: 'DM Serif Display', serif; font-size: 18px; margin-top: 8px; }
+    .crypto-fig-cap { color: var(--ink-mid); font-size: 13px; line-height: 1.5; }
+    .crypto-rings svg { width: 100%; height: auto; display: block; }
+    .crypto svg .node      { fill: var(--bg-card); stroke: var(--ink-mid); stroke-width: 1.5; }
+    .crypto svg .node-you  { fill: var(--green); stroke: none; }
+    .crypto svg .node-tally{ fill: oklch(93% 0.04 120); stroke: var(--green); stroke-width: 1.5; }
+    .crypto svg .spoke     { stroke: var(--ink-mid); stroke-width: 1; opacity: 0.45; }
+    .crypto svg .block     { fill: var(--amber); }
+    .crypto svg .link      { stroke: var(--green); stroke-width: 2; stroke-linecap: round; }
+    .crypto svg .notch     { stroke: var(--green); stroke-width: 1.5; stroke-linecap: round; }
+    .crypto svg .ring      { fill: none; stroke: var(--green); stroke-width: 1.2; }
+    .crypto svg .ring-label{ font-family: 'DM Sans', sans-serif; font-size: 16px; fill: var(--ink); font-weight: 500; }
+    .crypto svg .ring-speed{ font-family: 'DM Sans', sans-serif; font-size: 14px; fill: var(--ink-mid); }
+    .crypto svg .you-label { font-family: 'DM Sans', sans-serif; font-size: 10px; fill: white; font-weight: 500; }
+    @media (max-width: 720px) {
+      .crypto-row + .crypto-row { margin-top: 48px; }
+      .crypto-row { gap: 40px; }
+      .crypto-row-reverse > :first-child { order: 2; }
+    }
+
     /* ── LEARN ── */
     .learn {
       padding: clamp(80px,12vh,140px) clamp(24px,7vw,120px);
@@ -476,14 +525,14 @@
         <div class="step-num">2</div>
         <div>
           <div class="step-title">Record a favour</div>
-          <div class="step-body">Did someone cover your coffee? Give you their unused table? Log a tally to keep track of favours. It's kept on your phone, not on any server. In time tallies cancel each other out and you can always see your balance with your friends.</div>
+          <div class="step-body">Did someone cover your coffee? Give you their unused table? Log a tally to keep track of favours. When your friends give favours back to you, the tallies cancel each other out and you can always see your balance with your friends.</div>
         </div>
       </div>
       <div class="step">
         <div class="step-num">3</div>
         <div>
           <div class="step-title">Let it flow through the community</div>
-          <div class="step-body">Your favours can flow on <a href="#currents">currents of trust</a> to someone you don't even know. Possibility to transact with strangers turns Tally from bookkeeping exercise with friends into a fully functional monetary system.</div>
+          <div class="step-body">Favours can travel back through other friends or even strangers, with <a href="#currents">currents of trust</a>. Possibility to transact with strangers turns Tally from bookkeeping between friends into a fully functional monetary system.</div>
         </div>
       </div>
     </div>
@@ -498,8 +547,8 @@
 <section id="mutual" class="mutual">
   <div class="mutual-inner">
     <div class="section-label">THE CONCEPT</div>
-    <h2 class="mutual-h2">Mutual favour — as old as community itself.</h2>
-    <p class="mutual-intro">Before coins and central banks, communities made trade based on trust and shared records. In the digital age we can extend this local trust to global communities.</p>
+    <h2 class="mutual-h2">Mutual credit — as old as community itself.</h2>
+    <p class="mutual-intro">Before coins and banks, communities made trade based on trust and shared records. In the digital age we can extend this local trust to global communities.</p>
     <div class="concept-grid">
       <div class="concept-card green">
         <div class="concept-card-title">Choose your currency</div>
@@ -560,14 +609,43 @@
     <h2 class="features-h2">Honest tools for tracking favours.</h2>
     <div class="features-list">
       <div class="feature-pill"><span class="feature-icon">◎</span>No sign-up or revealing data</div>
-      <div class="feature-pill"><span class="feature-icon">⟳</span>Automatic loop cancellation</div>
-      <div class="feature-pill"><span class="feature-icon">◈</span>QR code friend-adding</div>
-      <div class="feature-pill"><span class="feature-icon">◐</span>Works offline on mobile</div>
-      <div class="feature-pill"><span class="feature-icon">⊹</span>Trust limits you set yourself</div>
       <div class="feature-pill"><span class="feature-icon">⌁</span>Nostr-compatible identity</div>
-      <div class="feature-pill"><span class="feature-icon">◫</span>Full local transaction history</div>
       <div class="feature-pill"><span class="feature-icon">◭</span>Open source</div>
-      <div class="feature-pill"><span class="feature-icon">◬</span>Peer-to-peer, data stays on device</div>
+      <div class="feature-pill"><span class="feature-icon">◬</span>Peer-to-peer, data stays on your device</div>
+      <div class="feature-pill"><span class="feature-icon">⇄</span>Trading</div>
+      <div class="feature-pill"><span class="feature-icon">◉</span>Create your own currency</div>
+      <div class="feature-pill"><span class="feature-icon">◐</span>Offline payments</div>
+    </div>
+  </div>
+</section>
+
+<!-- ── NOT YOUR NORMAL CRYPTO ── -->
+<section id="crypto" class="crypto">
+  <div class="crypto-row">
+    <div>
+      <div class="section-label">PEER-TO-PEER MONEY</div>
+      <h2 class="crypto-h2">Not your <em>normal crypto.</em></h2>
+      <p class="crypto-lead">Tally shares the original idea of Bitcoin: peer-to-peer electronic money. It just approaches it from a completely different angle.</p>
+      <p class="crypto-body">In Tally every record is based on trust between two people and stored only on their devices. There is no need for a blockchain, or any database shared by all users. This makes Tally much more private and scalable than any existing crypto.</p>
+    </div>
+    <div class="crypto-card crypto-compare" role="img" aria-label="Blockchain: every node connects to one shared chain. Tally: friends are linked to each other, each link keeping its own tally.">
+      <figure class="crypto-fig">
+        <svg viewBox="0 0 200 176" aria-hidden="true"><line class="spoke" x1="100.0" y1="28.0" x2="100" y2="88"/><line class="spoke" x1="152.0" y1="58.0" x2="100" y2="88"/><line class="spoke" x1="152.0" y1="118.0" x2="100" y2="88"/><line class="spoke" x1="100.0" y1="148.0" x2="100" y2="88"/><line class="spoke" x1="48.0" y1="118.0" x2="100" y2="88"/><line class="spoke" x1="48.0" y1="58.0" x2="100" y2="88"/><line class="spoke" x1="90" y1="88" x2="93" y2="88" style="opacity:.8"/><line class="spoke" x1="105" y1="88" x2="108" y2="88" style="opacity:.8"/><rect class="block" x="78" y="82" width="12" height="12" rx="2"/><rect class="block" x="93" y="82" width="12" height="12" rx="2"/><rect class="block" x="108" y="82" width="12" height="12" rx="2"/><circle class="node" cx="100.0" cy="28.0" r="9"/><circle class="node" cx="152.0" cy="58.0" r="9"/><circle class="node" cx="152.0" cy="118.0" r="9"/><circle class="node" cx="100.0" cy="148.0" r="9"/><circle class="node" cx="48.0" cy="118.0" r="9"/><circle class="node" cx="48.0" cy="58.0" r="9"/></svg>
+        <figcaption><div class="crypto-fig-title">Blockchain</div><div class="crypto-fig-cap">Every transaction is copied to everyone</div></figcaption>
+      </figure>
+      <figure class="crypto-fig">
+        <svg viewBox="0 0 200 176" aria-hidden="true"><line class="link" x1="100.0" y1="28.0" x2="152.0" y2="58.0"/><line class="notch" x1="126.3" y1="37.4" x2="121.3" y2="46.1"/><line class="notch" x1="130.7" y1="39.9" x2="125.7" y2="48.6"/><line class="link" x1="152.0" y1="58.0" x2="152.0" y2="118.0"/><line class="notch" x1="157.0" y1="85.5" x2="147.0" y2="85.5"/><line class="notch" x1="157.0" y1="90.5" x2="147.0" y2="90.5"/><line class="link" x1="152.0" y1="118.0" x2="100.0" y2="148.0"/><line class="notch" x1="130.7" y1="136.1" x2="125.7" y2="127.4"/><line class="notch" x1="126.3" y1="138.6" x2="121.3" y2="129.9"/><line class="link" x1="100.0" y1="148.0" x2="48.0" y2="118.0"/><line class="notch" x1="73.7" y1="138.6" x2="78.7" y2="129.9"/><line class="notch" x1="69.3" y1="136.1" x2="74.3" y2="127.4"/><line class="link" x1="48.0" y1="118.0" x2="48.0" y2="58.0"/><line class="notch" x1="43.0" y1="90.5" x2="53.0" y2="90.5"/><line class="notch" x1="43.0" y1="85.5" x2="53.0" y2="85.5"/><line class="link" x1="48.0" y1="58.0" x2="100.0" y2="28.0"/><line class="notch" x1="69.3" y1="39.9" x2="74.3" y2="48.6"/><line class="notch" x1="73.7" y1="37.4" x2="78.7" y2="46.1"/><line class="link" x1="100.0" y1="28.0" x2="152.0" y2="118.0"/><line class="notch" x1="129.1" y1="68.3" x2="120.4" y2="73.3"/><line class="notch" x1="131.6" y1="72.7" x2="122.9" y2="77.7"/><line class="link" x1="100.0" y1="148.0" x2="48.0" y2="58.0"/><line class="notch" x1="70.9" y1="107.7" x2="79.6" y2="102.7"/><line class="notch" x1="68.4" y1="103.3" x2="77.1" y2="98.3"/><circle class="node-tally" cx="100.0" cy="28.0" r="9"/><circle class="node-tally" cx="152.0" cy="58.0" r="9"/><circle class="node-tally" cx="152.0" cy="118.0" r="9"/><circle class="node-tally" cx="100.0" cy="148.0" r="9"/><circle class="node-tally" cx="48.0" cy="118.0" r="9"/><circle class="node-tally" cx="48.0" cy="58.0" r="9"/></svg>
+        <figcaption><div class="crypto-fig-title">Tally</div><div class="crypto-fig-cap">Each record stays with its two people</div></figcaption>
+      </figure>
+    </div>
+  </div>
+  <div class="crypto-row crypto-row-reverse">
+    <div class="crypto-card crypto-rings" role="img" aria-label="You at the centre. Payments to friends are instant, to friends of friends take a moment, and further away are slower.">
+      <svg viewBox="0 0 430 240" aria-hidden="true"><circle class="ring" cx="130" cy="120" r="40" style="opacity:0.9"/><circle class="ring" cx="130" cy="120" r="74" style="opacity:0.55"/><circle class="ring" cx="130" cy="120" r="108" style="opacity:0.3" stroke-dasharray="4 4"/><line class="link" style="opacity:.35" x1="130" y1="120" x2="123.1" y2="159.4"/><line class="link" style="opacity:.35" x1="130" y1="120" x2="99.4" y2="94.3"/><line class="link" style="opacity:.35" x1="123.1" y1="159.4" x2="82.4" y2="176.7"/><line class="link" style="opacity:.35" x1="99.4" y1="94.3" x2="104.7" y2="50.5"/><line class="link" style="opacity:.35" x1="167.6" y1="106.3" x2="182.3" y2="67.7"/><line class="link" style="opacity:.35" x1="82.4" y1="176.7" x2="28.5" y2="156.9"/><line class="link" style="opacity:.35" x1="104.7" y1="50.5" x2="148.8" y2="13.6"/><line class="link" style="opacity:.35" x1="182.3" y1="67.7" x2="223.5" y2="66.0"/><line class="link" style="stroke-width:3" x1="130" y1="120" x2="167.6" y2="106.3"/><line class="link" style="stroke-width:3" x1="167.6" y1="106.3" x2="202.9" y2="132.8"/><line class="link" style="stroke-width:3" x1="202.9" y1="132.8" x2="223.5" y2="174.0"/><circle class="node-tally" cx="167.6" cy="106.3" r="7"/><circle class="node-tally" cx="123.1" cy="159.4" r="7"/><circle class="node-tally" cx="99.4" cy="94.3" r="7"/><circle class="node-tally" cx="182.3" cy="67.7" r="7"/><circle class="node-tally" cx="202.9" cy="132.8" r="7"/><circle class="node-tally" cx="82.4" cy="176.7" r="7"/><circle class="node-tally" cx="104.7" cy="50.5" r="7"/><circle class="node-tally" cx="223.5" cy="66.0" r="7"/><circle class="node-tally" cx="223.5" cy="174.0" r="7"/><circle class="node-tally" cx="28.5" cy="156.9" r="7"/><circle class="node-tally" cx="148.8" cy="13.6" r="7"/><circle class="node-you" cx="130" cy="120" r="15"/><text class="you-label" x="130" y="123.5" text-anchor="middle">You</text><line class="spoke" x1="170" y1="120" x2="170" y2="120"/><circle class="ring" cx="262" cy="66" r="5" style="opacity:0.9;stroke-width:2"/><text class="ring-label" x="274" y="70">Friends</text><text class="ring-speed" x="274" y="89">instant</text><line class="spoke" x1="204" y1="120" x2="204" y2="120"/><line class="spoke" x1="238" y1="120" x2="238" y2="120"/><circle class="ring" cx="262" cy="116" r="5" style="opacity:0.55;stroke-width:2"/><text class="ring-label" x="274" y="120">Friends of friends</text><text class="ring-speed" x="274" y="139">a moment</text><circle class="ring" cx="262" cy="166" r="5" style="opacity:0.3;stroke-width:2"/><text class="ring-label" x="274" y="170">Further away</text><text class="ring-speed" x="274" y="189">slower</text></svg>
+    </div>
+    <div>
+      <p class="crypto-lead">The network follows your friendships.</p>
+      <p class="crypto-body">Tally aligns the network graph with the social graph. Transactions between friends are instant, and they slow down the farther apart the sender and receiver are in the social graph.</p>
     </div>
   </div>
 </section>
