@@ -111,9 +111,10 @@
     </ul>
 
     <h2 data-files="
-      js/ui/page-transitions.js
+      js/ui/page-transitions.js js/ui/outside-scroll.js
     ">Page transitions</h2>
     <p><code>swapPage</code> owns the slide — <strong>320 ms</strong>, set once as the CSS variable <code>--page-transition-duration</code> in <code>page-transitions.css</code> and read from there by everything that has to wait for it: it mounts the incoming page offscreen, commits a paint, then animates the outgoing page out and the incoming page in, cleaning up when the transition ends. It sequences swaps so rapid navigation can't leave two pages half-animated.</p>
+    <p>Each page view is its own scroll container. <code>js/ui/outside-scroll.js</code> passes wheel movement over the header, the navigation or the empty sides of a wide window on to the active page.</p>
 
     <h3>Scroll position</h3>
     <p>The shell owns the viewport and never scrolls: the header and nav are fixed, and <strong>each page view is its own scroll container</strong> (<code>overflow-y: auto</code>). That is what makes the transition behave — the outgoing page keeps the offset the reader left it at while it slides away, and the incoming page, being a fresh element, starts at its top. No scroll correction is needed, and nothing can jump when the old page is removed.</p>

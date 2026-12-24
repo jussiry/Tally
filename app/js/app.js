@@ -51,6 +51,7 @@ import { subscribeToPeerStatusChanges } from "./peer/status.js";
 import { ensureIconSprite } from "./ui/icons.js";
 import { setActiveNav, updateNavBadges } from "./ui/nav.js";
 import { getSlideDirection, swapPage } from "./ui/page-transitions.js";
+import { initOutsideScroll } from "./ui/outside-scroll.js";
 import { getAppVersion } from "./version.js";
 import { initSwipeNavigation } from "./ui/swipe.js";
 import { registerServiceWorker, onUpdateChange } from "./ui/app-update.js";
@@ -63,6 +64,7 @@ import { resyncPushSubscription } from "./push/push-subscribe.js";
 /** @type {HTMLElement[]} */
 const navButtons = Array.from(document.querySelectorAll(".nav-item[data-page]"));
 const contentRoot = document.getElementById("page-content");
+if (contentRoot) initOutsideScroll(contentRoot);
 const appRoot = document.querySelector(".app");
 const navOrder = navButtons.map((button) => button.dataset.page).filter(Boolean);
 
